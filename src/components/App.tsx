@@ -77,6 +77,12 @@ function isPlayableGame(g: unknown): g is Game {
   );
 }
 
+/** Dealer and dealt-in seats, only when they're consistent (the engine rejects a dealer who isn't dealt in). */
+function seatInfo(g: Game): { buttonSeat?: number; liveSeats?: number[] } {
+  const liveSeats = g.players.filter((p) => !p.out).map((p) => p.seat);
+  return liveSeats.includes(g.button) ? { buttonSeat: g.button, liveSeats } : {};
+}
+
 /** Did your move match the suggestion? Check and call count as the same choice. */
 function sameMove(g: Game, a: ActionInput, advised: AnalyzeResponse["advice"]["action"]): boolean {
   const canCheck = legalActions(g)?.canCheck ?? false;
@@ -165,8 +171,8 @@ export function App() {
       heroStack: heroP.stack,
       history: game.log,
       heroSeat: hero,
-      buttonSeat: game.button,
-      liveSeats: game.players.filter((p) => !p.out).map((p) => p.seat),
+      ...seatInfo(game),
+      stacks: Object.fromEntries(game.players.map((p) => [p.seat, p.stack])),
       playerStats: game.stats?.filter((s) => s.hands > 0),
     };
   }, [game, heroP, hero]);

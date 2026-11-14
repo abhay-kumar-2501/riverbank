@@ -124,6 +124,10 @@ export interface SeatStats {
   vpip: number;
   /** Hands where they bet or raised before the flop. */
   pfr: number;
+  /** Bets and raises after the flop, this session. */
+  postBets?: number;
+  /** Calls after the flop, this session. */
+  postCalls?: number;
 }
 
 /** Adds the hand in `g.log` to each dealt-in player's session stats. */
@@ -132,16 +136,19 @@ function recordStats(g: Game): void {
   const stats =
     g.stats && g.stats.length === g.players.length
       ? g.stats
-      : g.players.map((p) => ({ seat: p.seat, hands: 0, vpip: 0, pfr: 0 }));
+      : g.players.map((p) => ({ seat: p.seat, hands: 0, vpip: 0, pfr: 0, postBets: 0, postCalls: 0 }));
   const dealt = new Set(g.log.map((e) => e.seat));
   for (const p of g.players) if (!p.out) dealt.add(p.seat);
   for (const seat of dealt) {
     const pre = g.log.filter((e) => e.seat === seat && e.street === "preflop");
     const raised = pre.some((e) => e.type === "raise" || e.type === "bet");
     const voluntary = raised || pre.some((e) => e.type === "call");
+    const post = g.log.filter((e) => e.seat === seat && e.street !== "preflop");
     stats[seat].hands += 1;
     if (voluntary) stats[seat].vpip += 1;
     if (raised) stats[seat].pfr += 1;
+    stats[seat].postBets = (stats[seat].postBets ?? 0) + post.filter((e) => e.type === "bet" || e.type === "raise").length;
+    stats[seat].postCalls = (stats[seat].postCalls ?? 0) + post.filter((e) => e.type === "call").length;
   }
   g.stats = stats;
 }
@@ -566,8 +573,14 @@ export function setBlinds(prev: Game, sb: number, bb: number): Game {
 export function setName(prev: Game, seat: number, name: string): Game {
   const g = clone(prev);
   const names = g.names ?? g.players.map(() => "");
-  names[seat] = name.trim().slice(0, 14);
+  const before = names[seat]?.trim() ?? "";
+  const after = name.trim().slice(0, 14);
+  names[seat] = after;
   g.names = names;
+  // A different name means a different person: their history doesn't carry over.
+  if (before && after && before.toLowerCase() !== after.toLowerCase() && g.stats?.[seat]) {
+    g.stats[seat] = { seat, hands: 0, vpip: 0, pfr: 0, postBets: 0, postCalls: 0 };
+  }
   return g;
 }
 

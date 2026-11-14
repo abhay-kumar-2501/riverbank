@@ -136,6 +136,7 @@ export function HeroHud({
               {data.equityMargin != null && `±${(data.equityMargin * 100).toFixed(1)} pts`}
               {data.exact && " · exact"}
               {data.inPosition != null && ` · ${data.inPosition ? "in position" : "out of position"}`}
+              {data.decision?.learned && " · trained model"}
             </div>
           )}
         </button>

@@ -16,7 +16,9 @@ export interface AnalyzeInput {
   buttonSeat?: number;
   /** Seats dealt into this hand, folded ones included. */
   liveSeats?: number[];
-  playerStats?: { seat: number; hands: number; vpip: number; pfr: number }[];
+  playerStats?: { seat: number; hands: number; vpip: number; pfr: number; postBets?: number; postCalls?: number }[];
+  /** Every seat's chips right now, folded players included. */
+  stacks?: Record<number, number>;
 }
 
 export interface PlayOption {
@@ -66,6 +68,8 @@ export interface AnalyzeResponse {
   options?: PlayOption[];
   equityMargin?: number;
   exact?: boolean;
+  /** Present when the trained decision model made the call. */
+  decision?: { learned: boolean; chosen?: string; moves?: unknown; gains?: unknown };
   ms: number;
 }
 

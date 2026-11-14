@@ -53,6 +53,13 @@ function checkInvariants(g: Game, total: number) {
     expect(g.toAct).toBeNull();
   }
   expect(checkCards(g).filter((i) => i.level === "error")).toEqual([]);
+  // Session stats must always satisfy what the engine validates.
+  for (const st of g.stats ?? []) {
+    expect(st.pfr).toBeLessThanOrEqual(st.vpip);
+    expect(st.vpip).toBeLessThanOrEqual(st.hands);
+    expect(Number.isInteger(st.postBets ?? 0) && (st.postBets ?? 0) >= 0).toBe(true);
+    expect(Number.isInteger(st.postCalls ?? 0) && (st.postCalls ?? 0) >= 0).toBe(true);
+  }
 }
 
 function randomAction(g: Game, r: () => number): ActionInput {
