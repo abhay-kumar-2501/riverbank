@@ -150,7 +150,7 @@ export function toRequest(v: DecisionView, withHistory: boolean): AnalyzeRequest
   };
 }
 
-function toMove(v: DecisionView, action: string, sizeTo?: number): Move {
+export function toMove(v: DecisionView, action: string, sizeTo?: number): Move {
   if (action === "fold") return v.toCall > 0 ? { type: "fold" } : { type: "check" };
   if (action === "check") return { type: "check" };
   if (action === "call") return { type: "call" };
