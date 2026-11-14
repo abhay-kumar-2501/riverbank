@@ -8,10 +8,14 @@ export interface Settings {
   large: boolean;
   /** Welcome tour already seen. */
   toured: boolean;
+  /** Open the card picker for your two cards at the start of each hand. */
+  askCards: boolean;
+  /** Show extra numbers for experienced players. */
+  expert: boolean;
 }
 
 const KEY = "riverbank:settings";
-const DEFAULTS: Settings = { tips: true, light: false, large: false, toured: false };
+const DEFAULTS: Settings = { tips: true, light: false, large: false, toured: false, askCards: true, expert: false };
 
 function apply(s: Settings) {
   const root = document.documentElement;

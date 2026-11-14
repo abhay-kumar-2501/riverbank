@@ -197,26 +197,7 @@ export function SessionSheet({
 }
 
 /** Small switches for tips, theme and text size. */
-export function SettingsRows({
-  tips,
-  light,
-  large,
-  onTips,
-  onLight,
-  onLarge,
-}: {
-  tips: boolean;
-  light: boolean;
-  large: boolean;
-  onTips: (v: boolean) => void;
-  onLight: (v: boolean) => void;
-  onLarge: (v: boolean) => void;
-}) {
-  const rows: [string, boolean, (v: boolean) => void][] = [
-    ["Beginner tips", tips, onTips],
-    ["Light mode", light, onLight],
-    ["Larger text", large, onLarge],
-  ];
+export function SettingsRows({ rows }: { rows: [label: string, on: boolean, set: (v: boolean) => void][] }) {
   return (
     <ul className="mt-2 overflow-hidden rounded-[10px] border border-rule">
       {rows.map(([label, on, set]) => (

@@ -112,7 +112,7 @@ export function Home({
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <Mark />
-          <span className="font-display text-[21px] leading-none tracking-[-0.01em] text-text">Riverbank</span>
+          <span className="engraved text-[16px] leading-none text-text">Riverbank</span>
         </div>
         <span className="text-[12px] text-text-3">Your poker companion</span>
       </header>
@@ -120,8 +120,8 @@ export function Home({
       <section className="relative mt-8">
         <Guilloche className="pointer-events-none absolute -right-14 -top-12 h-[230px] w-[230px] text-brass opacity-[0.18]" />
         <CardFan className="pointer-events-none absolute -top-1 right-1" />
-        <h1 className="relative pr-[112px] font-display text-[38px] leading-[1.04] tracking-[-0.015em] text-text">
-          Play every hand with <span className="text-brass">confidence</span>
+        <h1 className="relative pr-[112px] font-display text-[42px] leading-[1.0] tracking-[-0.01em] text-text">
+          Play every hand with <em className="font-semibold italic text-brass">confidence</em>
         </h1>
         <p className="relative mt-3 text-[14px] text-text-2">Your odds and next move · in plain words</p>
       </section>
@@ -142,7 +142,7 @@ export function Home({
       )}
 
       <section className="mt-6">
-        <h2 className="text-[13px] text-text-3">Quick start</h2>
+        <h2 className="engraved text-[11px] text-brass">Quick start</h2>
         <div className="mt-2 grid grid-cols-3 gap-2">
           {quick.map((q) => {
             const qf = fmtOf(q.symbol);
@@ -166,7 +166,7 @@ export function Home({
 
       <section className="mt-6">
         <div className="flex items-baseline justify-between">
-          <h2 className="text-[15px] font-medium text-text">How many players?</h2>
+          <h2 className="font-display text-[21px] leading-tight text-text">How many players?</h2>
           <span className="text-[12px] text-text-3">Including you</span>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2">
@@ -187,7 +187,7 @@ export function Home({
 
       <section className="mt-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-[15px] font-medium text-text">Money at the table</h2>
+          <h2 className="font-display text-[21px] leading-tight text-text">Money at the table</h2>
           <div className="flex overflow-hidden rounded-[7px] border border-rule">
             {CURRENCIES.map((cur) => (
               <button
@@ -302,7 +302,7 @@ export function Home({
 
       {recent.length > 0 && (
         <section className="mt-6">
-          <h2 className="text-[13px] text-text-3">Recent sessions</h2>
+          <h2 className="engraved text-[11px] text-brass">Recent sessions</h2>
           <ul className="mt-2 overflow-hidden rounded-[10px] border border-rule">
             {recent.map((r) => {
               const rf = { unit: r.unit, symbol: r.currency };

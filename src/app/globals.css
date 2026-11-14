@@ -1,43 +1,42 @@
 @import "tailwindcss";
 
 /*
- * Design language: private-bank terminal.
- * Graphite surfaces, hairline rules, tabular numerals, one brass accent.
- * Color carries meaning only (to act, positive, negative), never decoration.
+ * Riverbank · royal card room.
+ * An old-money palette (hunter green, oxblood, cream) with gilt used sparingly,
+ * the way a private bank or a members' club uses it: on seals, rules and the one
+ * button that matters. Emerald felt and a leather rail make it clearly poker.
+ * Warm cream text and soft terracotta for losses keep it welcoming, not severe.
  */
 :root {
-  /*
-   * Riverbank palette: an evening card room, not a trading floor.
-   * Deep forest green says money and calm (and felt), warm ivory text feels
-   * like paper and candlelight, honey gold marks what matters. Fold is a soft
-   * terracotta rather than alarm red, so a loss never feels like an error.
-   */
-  --ink-0: #0b1613;        /* page: deep forest */
-  --ink-1: #10201b;        /* raised surface */
-  --ink-2: #152a23;        /* control */
-  --ink-3: #1c352c;        /* pressed */
-  --rule: #22392f;         /* hairline */
-  --rule-strong: #2f4b3f;
-  --text: #f4ede0;         /* warm ivory */
-  --text-2: #c2baa9;
-  --text-3: #8d9a90;       /* sage grey */
-  --gold-rgb: 232 185 94;
-  --brass: rgb(var(--gold-rgb));          /* honey gold: your turn, primary */
-  --brass-dim: rgb(var(--gold-rgb) / 0.14);
-  --pos: #66c9a2;          /* call / gain: jade */
-  --pos-dim: rgb(102 201 162 / 0.14);
-  --neg: #ea8c6e;          /* fold / loss: terracotta */
-  --neg-dim: rgb(234 140 110 / 0.14);
-  --felt-a: #164536;
-  --felt-b: #0b1813;
+  --ink-0: #09130f;        /* page: hunter black */
+  --ink-1: #0f1d18;        /* raised surface */
+  --ink-2: #142720;        /* control */
+  --ink-3: #1b3229;        /* pressed */
+  --rule: #233a30;         /* hairline */
+  --rule-strong: #31493e;
+  --text: #f3ead8;         /* cream */
+  --text-2: #c7bca5;       /* camel cream */
+  --text-3: #8f9a8e;       /* sage grey */
+  --gold-rgb: 212 175 98;
+  --brass: rgb(var(--gold-rgb));          /* gilt: your turn, primary action */
+  --brass-dim: rgb(var(--gold-rgb) / 0.13);
+  --royal-rgb: 122 34 50;
+  --royal: rgb(var(--royal-rgb));         /* oxblood: crest, card backs, rail */
+  --rail: #3a1720;                         /* leather table rail */
+  --pos: #6cc7a0;          /* call / gain: jade */
+  --pos-dim: rgb(108 199 160 / 0.14);
+  --neg: #e48a6f;          /* fold / loss: terracotta */
+  --neg-dim: rgb(228 138 111 / 0.14);
+  --felt-a: #17573f;       /* emerald baize */
+  --felt-b: #0b2219;
 
-  /* Four-colour deck, warm and legible on dark green */
-  --suit-s: #1d2925;
-  --suit-h: #c2453a;
-  --suit-d: #2c69ad;
-  --suit-c: #2a7d55;
-  --card-face: #fbf6ec;
-  --on-brass: #0b1613;     /* text on gold buttons */
+  /* Four-colour deck: crimson, royal blue, club green, ink */
+  --suit-s: #1c2622;
+  --suit-h: #b8323a;
+  --suit-d: #2b5fa6;
+  --suit-c: #2a7a52;
+  --card-face: #fbf6ea;
+  --on-brass: #09130f;     /* text on gilt buttons */
 }
 
 /* Daylight: ivory paper, forest ink, a light sage felt. */
@@ -51,13 +50,14 @@
   --text: #1b2b24;
   --text-2: #4a5850;
   --text-3: #66726a;
-  --gold-rgb: 143 100 14;
+  --gold-rgb: 139 101 20;
+  --rail: #6e2232;
   --pos: #1c7c55;
   --pos-dim: rgb(28 124 85 / 0.12);
   --neg: #b04a30;
   --neg-dim: rgb(176 74 48 / 0.12);
-  --felt-a: #d6e8dc;
-  --felt-b: #c2dccb;
+  --felt-a: #d3e7da;
+  --felt-b: #bcd8c6;
   --on-brass: #fffaf1;
 }
 
@@ -81,13 +81,14 @@ body {
   --color-text-3: var(--text-3);
   --color-brass: var(--brass);
   --color-brass-dim: var(--brass-dim);
+  --color-royal: var(--royal);
   --color-on-brass: var(--on-brass);
   --color-pos: var(--pos);
   --color-pos-dim: var(--pos-dim);
   --color-neg: var(--neg);
   --color-neg-dim: var(--neg-dim);
   --font-sans: var(--font-inter);
-  --font-mono: var(--font-mono-face);
+  --font-mono: var(--font-inter);
   --font-display: var(--font-display-face);
 }
 
@@ -108,9 +109,9 @@ body {
 
 /* Numbers always line up. */
 .num {
-  font-family: var(--font-mono-face), ui-monospace, monospace;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  letter-spacing: -0.005em;
 }
 
 /* Small-caps label used for every field caption. */
@@ -144,11 +145,12 @@ body {
   background:
     radial-gradient(ellipse at 50% 40%, rgb(var(--gold-rgb) / 0.06), transparent 60%),
     radial-gradient(ellipse at center, var(--felt-a), var(--felt-b) 75%);
+  /* gilt edge · oxblood leather rail · gilt pinstripe · baize */
   box-shadow:
-    inset 0 0 0 1px rgb(var(--gold-rgb) / 0.28),
-    inset 0 0 0 7px var(--ink-0),
-    inset 0 0 0 8px var(--rule),
-    inset 0 30px 80px rgba(0, 0, 0, 0.45);
+    inset 0 0 0 1px rgb(var(--gold-rgb) / 0.55),
+    inset 0 0 0 9px var(--rail),
+    inset 0 0 0 10px rgb(var(--gold-rgb) / 0.45),
+    inset 0 26px 70px rgba(0, 0, 0, 0.4);
 }
 
 @keyframes to-act-pulse {
@@ -184,7 +186,15 @@ body {
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 
-/* Display serif: soft, rounded terminals read friendly rather than formal. */
+/* Display serif (Cormorant Garamond): engraved, old-world, still legible. */
 .font-display {
-  font-variation-settings: "SOFT" 100, "opsz" 96;
+  font-weight: 600;
+}
+
+/* Wordmark and crest captions: letterspaced engraved capitals. */
+.engraved {
+  font-family: var(--font-display-face), Georgia, serif;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
 }

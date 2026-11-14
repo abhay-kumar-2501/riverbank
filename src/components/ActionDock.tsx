@@ -385,6 +385,11 @@ export function ActionDock({
             : game.result}
         </div>
       </div>
+      {game.players.filter((p) => p.stack > 0).length < 2 && (
+        <div className="mb-2 rounded-[9px] border border-neg/40 bg-neg-dim px-3 py-2 text-[12px] text-neg">
+          Fewer than two players have money · tap a seat to add some
+        </div>
+      )}
       <button
         onClick={onNextHand}
         className="press h-[56px] w-full rounded-[10px] bg-brass text-[15px] font-semibold text-on-brass"

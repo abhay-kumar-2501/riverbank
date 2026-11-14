@@ -40,7 +40,9 @@ export function parseMoney(text: string, f: MoneyFormat): number | null {
   if (!clean || clean === ".") return null;
   const n = Number.parseFloat(clean);
   if (!Number.isFinite(n)) return null;
-  return Math.round(n * f.unit);
+  const units = Math.round(n * f.unit);
+  // Beyond a hundred million is a typo, not a stake; refuse rather than overflow the maths.
+  return units > 100_000_000 * f.unit ? null : units;
 }
 
 /** Plain number for an input field: 2550 → "25.50", 2500 → "25". */

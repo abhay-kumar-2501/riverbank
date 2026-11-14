@@ -28,6 +28,10 @@ export function HeroHud({
   loading,
   error,
   showAdvice,
+  expert = false,
+  heroStack = 0,
+  heroOut = false,
+  pot = 0,
   onCardsTap,
   onExplain,
 }: {
@@ -38,6 +42,11 @@ export function HeroHud({
   loading: boolean;
   error: string | null;
   showAdvice: boolean;
+  /** Show the extra numbers experienced players use. */
+  expert?: boolean;
+  heroStack?: number;
+  heroOut?: boolean;
+  pot?: number;
   onCardsTap: () => void;
   onExplain: () => void;
 }) {
@@ -59,7 +68,12 @@ export function HeroHud({
         )}
       </button>
 
-      {!ready ? (
+      {heroOut ? (
+        <div className="flex flex-1 flex-col justify-center">
+          <span className="text-[14px] font-medium text-text">You&apos;re out of money</span>
+          <span className="mt-0.5 text-[12px] text-text-3">Tap your seat to top up · or keep recording</span>
+        </div>
+      ) : !ready ? (
         <button onClick={onCardsTap} className="flex flex-1 flex-col justify-center text-left">
           <span className="text-[14px] font-medium text-text">Add your 2 cards</span>
           <span className="mt-0.5 text-[12px] leading-snug text-text-3">
@@ -115,6 +129,15 @@ export function HeroHud({
             />
             <Stat label="Helpful cards" value={data?.outs ? String(data.outs.total) : "—"} />
           </div>
+          {expert && data && (
+            <div className="num mt-1 truncate text-[10.5px] text-text-3">
+              {data.equityVsRandom != null && `vs random ${pct(data.equityVsRandom)} · `}
+              {pot > 0 && `stack/pot ${(heroStack / pot).toFixed(1)} · `}
+              {data.equityMargin != null && `±${(data.equityMargin * 100).toFixed(1)} pts`}
+              {data.exact && " · exact"}
+              {data.inPosition != null && ` · ${data.inPosition ? "in position" : "out of position"}`}
+            </div>
+          )}
         </button>
       )}
     </div>

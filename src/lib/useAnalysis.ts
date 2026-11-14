@@ -95,6 +95,8 @@ export function useAnalysis(input: AnalyzeInput | null) {
     }
     const ctrl = new AbortController();
     setLoading(true);
+    // Give up after 10 s so a dead connection never leaves the HUD spinning.
+    const timeout = setTimeout(() => ctrl.abort(new DOMException("Timed out", "TimeoutError")), 10_090);
     const t = setTimeout(async () => {
       try {
         const res = await fetch("/api/analyze", {
@@ -103,19 +105,28 @@ export function useAnalysis(input: AnalyzeInput | null) {
           body: key,
           signal: ctrl.signal,
         });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json || typeof json.equity !== "number") {
+          throw new Error(json?.error ?? (res.ok ? "Odds came back incomplete" : `Odds server error (${res.status})`));
+        }
         last.current = key;
         setData(json);
         setError(null);
       } catch (e) {
-        if ((e as Error).name !== "AbortError") setError((e as Error).message);
+        const err = e as Error;
+        if (ctrl.signal.reason instanceof DOMException && ctrl.signal.reason.name === "TimeoutError") {
+          setError("No answer from the odds server · check your connection");
+          setLoading(false);
+        } else if (err.name !== "AbortError") {
+          setError(/fetch|network/i.test(err.message) ? "Can't reach the odds server · check your connection" : err.message);
+        }
       } finally {
         if (!ctrl.signal.aborted) setLoading(false);
       }
     }, 90);
     return () => {
       clearTimeout(t);
+      clearTimeout(timeout);
       ctrl.abort();
     };
   }, [key]);

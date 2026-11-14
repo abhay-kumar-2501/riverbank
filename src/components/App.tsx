@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { seatLabel, STREET_PLAIN } from "@/lib/copy";
 import type { Card } from "@/lib/poker/cards";
 import {
@@ -28,6 +28,7 @@ import {
 import { formatMoney, formatOf, MoneyProvider } from "@/lib/money";
 import { loadSessions, type PastSession, saveSession, useSettings } from "@/lib/settings";
 import { type AnalyzeResponse, useAnalysis } from "@/lib/useAnalysis";
+import { checkCards, type CardIssue } from "@/lib/poker/validate";
 import { ActionDock } from "./ActionDock";
 import { CardPicker } from "./CardPicker";
 import { HeroHud } from "./HeroHud";
@@ -46,8 +47,35 @@ interface Saved {
   game: Game;
 }
 
-type Picker = { kind: "hero" } | { kind: "deal" } | { kind: "board" } | null;
+type Picker = { kind: "hero" } | { kind: "deal" } | { kind: "board"; count?: number } | null;
 type Info = "help" | "explain" | "menu" | "blinds" | "session" | "tour" | null;
+
+/** Shape check for a saved game, so a corrupt save can never crash the table. */
+function isPlayableGame(g: unknown): g is Game {
+  if (!g || typeof g !== "object") return false;
+  const x = g as Game;
+  const n = x.config?.numPlayers;
+  const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  return (
+    fin(n) &&
+    n >= 2 &&
+    n <= 10 &&
+    Array.isArray(x.players) &&
+    x.players.length === n &&
+    x.players.every((p, i) => p && p.seat === i && fin(p.stack) && fin(p.bet) && fin(p.committed)) &&
+    fin(x.config.sb) &&
+    fin(x.config.bb) &&
+    x.config.heroSeat >= 0 &&
+    x.config.heroSeat < n &&
+    x.button >= 0 &&
+    x.button < n &&
+    Array.isArray(x.board) &&
+    Array.isArray(x.hero) &&
+    Array.isArray(x.log) &&
+    ["betting", "deal", "showdown", "complete"].includes(x.phase) &&
+    ["preflop", "flop", "turn", "river"].includes(x.street)
+  );
+}
 
 /** Did your move match the suggestion? Check and call count as the same choice. */
 function sameMove(g: Game, a: ActionInput, advised: AnalyzeResponse["advice"]["action"]): boolean {
@@ -78,8 +106,13 @@ export function App() {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const s = JSON.parse(raw) as Saved;
-        setSetup(s.setup);
-        setGame(s.game);
+        if (isPlayableGame(s?.game) && s.setup?.config) {
+          setSetup(s.setup);
+          setGame(s.game);
+        } else {
+          // A save from an older or damaged version: start clean rather than crash.
+          localStorage.removeItem(STORAGE_KEY);
+        }
       }
       setRecent(loadSessions());
     } catch {
@@ -118,6 +151,8 @@ export function App() {
 
   const analysisInput = useMemo(() => {
     if (!game || !heroP || game.hero.length !== 2 || heroP.folded || heroP.out) return null;
+    // Never price a spot built on impossible cards.
+    if (checkCards(game).some((i) => i.level === "error")) return null;
     if (![0, 3, 4, 5].includes(game.board.length)) return null;
     const opponents = game.players.filter((p) => p.seat !== hero && !p.folded && !p.out).length;
     if (opponents < 1) return null;
@@ -151,9 +186,29 @@ export function App() {
   }, [heroTurn, game?.log.length]);
 
   // First time at a table: show the four-step tour.
+  const atTable = hydrated && !onHome && !!game;
   useEffect(() => {
-    if (hydrated && !onHome && game && !settings.toured) setInfo("tour");
-  }, [hydrated, onHome, game, settings.toured]);
+    if (atTable && !settings.toured) setInfo("tour");
+  }, [atTable, settings.toured]);
+
+  // A finger that lands twice on a button must not record two moves.
+  const lastTap = useRef(0);
+  const bounced = () => {
+    const now = Date.now();
+    if (now - lastTap.current < 200) return true;
+    lastTap.current = now;
+    return false;
+  };
+
+  // New hand: ask for your two cards straight away (once per hand).
+  const askedFor = useRef(0);
+  const handNo = game?.handNo ?? 0;
+  const needsCards = atTable && game?.phase === "betting" && game.hero.length === 0 && !game.players[hero]?.out;
+  useEffect(() => {
+    if (!needsCards || !settings.askCards || !settings.toured || askedFor.current === handNo) return;
+    askedFor.current = handNo;
+    setPicker((p) => p ?? { kind: "hero" });
+  }, [needsCards, handNo, settings.askCards, settings.toured]);
 
   if (!hydrated) return <div className="h-[calc(100dvh/var(--zoom,1))] bg-ink-0" />;
 
@@ -197,16 +252,19 @@ export function App() {
     (analysis.data?.reads ?? []).filter((r) => r.rangeShare < 0.1).map((r) => r.seat),
   );
 
+  const issues = checkCards(game);
   const fmt = formatOf(game.config);
   const m = (n: number) => formatMoney(n, fmt);
   const profit = sessionProfit(game);
   const heroAdvice = heroToAct && analysis.data && !analysis.loading ? analysis.data.advice : null;
-  const onAct = (a: ActionInput) =>
+  const onAct = (a: ActionInput) => {
+    if (bounced()) return;
     commit((g) => {
       const next = act(g, a);
       if (next === g || !heroAdvice || g.toAct !== hero) return next;
       return recordDecision(next, sameMove(g, a, heroAdvice.action));
     });
+  };
 
   const pickerProps = (() => {
     if (picker?.kind === "hero")
@@ -218,14 +276,19 @@ export function App() {
         initial: [],
         used: [...game.hero, ...game.board],
       };
-    if (picker?.kind === "board" && game.board.length)
-      return { title: "Edit shared cards", count: game.board.length, initial: game.board, used: game.hero };
+    if (picker?.kind === "board" && (picker.count || game.board.length))
+      return {
+        title: picker.count && picker.count !== game.board.length ? `Shared cards · all ${picker.count}` : "Edit shared cards",
+        count: picker.count || game.board.length,
+        initial: game.board,
+        used: game.hero,
+      };
     return null;
   })();
 
   return (
     <MoneyProvider value={fmt}>
-    <main className="mx-auto flex h-[calc(100dvh/var(--zoom,1))] max-w-[520px] flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
+    <main className="mx-auto flex h-[calc(100dvh/var(--zoom,1))] max-w-[520px] flex-col overflow-y-auto overflow-x-hidden pt-[env(safe-area-inset-top)]">
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-4">
         <button
           onClick={() => setOnHome(true)}
@@ -260,7 +323,19 @@ export function App() {
         </button>
       </header>
 
-      <div className="min-h-0 flex-1 px-1">
+      {issues.length > 0 && (
+        <IssueBar
+          issue={issues[0]}
+          more={issues.length - 1}
+          onFix={() => {
+            const i = issues[0];
+            if (i.fix === "hero") setPicker({ kind: "hero" });
+            else if (i.fix === "board") setPicker({ kind: "board", count: i.boardCount });
+          }}
+        />
+      )}
+
+      <div className="min-h-[200px] flex-1 px-1">
         <TableView
           game={game}
           strongSeats={strongSeats}
@@ -280,6 +355,10 @@ export function App() {
         loading={analysis.loading}
         error={analysis.error}
         showAdvice={showAdvice && !heroToAct}
+        expert={settings.expert}
+        heroStack={heroP?.stack ?? 0}
+        heroOut={!!heroP?.out}
+        pot={potTotal(game)}
         onCardsTap={() => setPicker({ kind: "hero" })}
         onExplain={() => setInfo("explain")}
       />
@@ -291,13 +370,13 @@ export function App() {
         adviceReady={!analysis.loading && !analysis.error}
         tips={settings.tips}
         onAct={onAct}
-        onShortcut={(mode) => commit((g) => runUntilHero(g, mode))}
+        onShortcut={(mode) => !bounced() && commit((g) => runUntilHero(g, mode))}
         onUndo={undo}
         onCustomAmount={() => setSizing(true)}
         onDeal={() => setPicker({ kind: "deal" })}
         onSkipDeal={() => commit((g) => dealNext(g, []))}
         onAward={(i, w) => commit((g) => awardPot(g, i, w))}
-        onNextHand={() => commit((g) => startHand(g))}
+        onNextHand={() => !bounced() && commit((g) => (g.phase === "complete" ? startHand(g) : g))}
       />
 
       {pickerProps && (
@@ -381,12 +460,13 @@ export function App() {
         }}
       >
         <SettingsRows
-          tips={settings.tips}
-          light={settings.light}
-          large={settings.large}
-          onTips={(v) => updateSettings({ tips: v })}
-          onLight={(v) => updateSettings({ light: v })}
-          onLarge={(v) => updateSettings({ large: v })}
+          rows={[
+            ["Beginner tips", settings.tips, (v) => updateSettings({ tips: v })],
+            ["Ask for my cards each hand", settings.askCards, (v) => updateSettings({ askCards: v })],
+            ["Expert numbers", settings.expert, (v) => updateSettings({ expert: v })],
+            ["Light mode", settings.light, (v) => updateSettings({ light: v })],
+            ["Larger text", settings.large, (v) => updateSettings({ large: v })],
+          ]}
         />
       </MenuSheet>
       <SessionSheet
@@ -426,5 +506,36 @@ export function App() {
       />
     </main>
     </MoneyProvider>
+  );
+}
+
+/** A flagged problem with the cards, and a one-tap way to fix it. */
+function IssueBar({ issue, more, onFix }: { issue: CardIssue; more: number; onFix: () => void }) {
+  const hard = issue.level === "error";
+  return (
+    <div
+      role="alert"
+      className={`mx-3 mb-1 flex shrink-0 items-center gap-2 rounded-[10px] border px-3 py-2 text-[12px] leading-snug ${
+        hard ? "border-neg/50 bg-neg-dim text-neg" : "border-brass/40 bg-brass-dim text-text-2"
+      }`}
+    >
+      <span aria-hidden className="text-[14px]">
+        {hard ? "⚠" : "✦"}
+      </span>
+      <span className="min-w-0 flex-1">
+        {issue.message}
+        {more > 0 && <span className="text-text-3"> · {more} more</span>}
+      </span>
+      {issue.fix && (
+        <button
+          onClick={onFix}
+          className={`press shrink-0 rounded-[7px] px-2.5 py-1 text-[12px] font-semibold ${
+            hard ? "bg-neg text-ink-0" : "bg-brass text-on-brass"
+          }`}
+        >
+          Fix
+        </button>
+      )}
+    </div>
   );
 }
