@@ -142,7 +142,7 @@ export function ActionDock({
         </div>
 
         {presets.length > 0 && (
-          <div className={`mb-2 rounded-[10px] ${tipRaise ? "ring-1 ring-brass ring-offset-2 ring-offset-ink-0" : ""}`}>
+          <div className={`-mx-1.5 mb-1.5 rounded-[12px] px-1.5 pb-1.5 pt-1 ${tipRaise ? "ring-1 ring-brass" : ""}`}>
             <div className="mb-1 flex items-center justify-between text-[11px] text-text-3">
               <span>{legal.isBet ? "Or bet" : "Or raise to"}</span>
               {tipRaise && <SuggestedTag />}
@@ -314,7 +314,7 @@ function BigButton({
       }`}
       title={tone === "neg" ? "Key F" : "Key C"}
     >
-      <span className="num text-[16px] font-semibold leading-tight">{title}</span>
+      <span className="text-[16px] font-semibold leading-tight tabular-nums">{title}</span>
       <span className="text-[11px] opacity-75">{sub}</span>
       {suggested && (
         <span className="absolute -top-2 right-2 rounded-full bg-brass px-1.5 text-[9px] font-bold leading-[15px] tracking-[0.06em] text-ink-0">

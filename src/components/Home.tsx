@@ -123,7 +123,7 @@ export function Home({
         >
           <div>
             <div className="text-[13px] font-medium text-text">Table details</div>
-            <div className="num mt-0.5 text-[12px] text-text-3">
+            <div className="mt-0.5 text-[12px] text-text-3">
               Blinds {sb}/{bb} · {stackBb * bb} chips each · Dealer: {dealerName}
             </div>
           </div>

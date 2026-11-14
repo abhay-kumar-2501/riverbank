@@ -11,10 +11,13 @@ import { PlayingCard } from "./PlayingCard";
  */
 export function TableView({
   game,
+  strongSeats,
   onSeatTap,
   onBoardTap,
 }: {
   game: Game;
+  /** Opponents whose actions point to a strong hand. */
+  strongSeats?: Set<number>;
   onSeatTap: (seat: number) => void;
   onBoardTap: () => void;
 }) {
@@ -42,7 +45,7 @@ export function TableView({
 
       {game.players.map((p) => {
         const pt = seatPoint(p.seat, hero, n, 42, 41);
-        const betPt = towardCenter(p.seat, hero, n, 0.58, 42, 41);
+        const betPt = towardCenter(p.seat, hero, n, 0.7, 42, 41);
         const isHero = p.seat === hero;
         const isTurn = game.toAct === p.seat && game.phase === "betting";
         const badge = seatBadge(pos[p.seat]);
@@ -63,8 +66,8 @@ export function TableView({
                 </span>
                 {badge && (
                   <span
-                    className={`shrink-0 rounded-[3px] px-1 text-[9px] font-bold leading-[14px] ${
-                      badge === "D" ? "bg-text text-ink-0" : "border border-rule-strong text-text-2"
+                    className={`absolute -right-1.5 -top-2 rounded-[4px] px-1 text-[9px] font-bold leading-[15px] ${
+                      badge === "D" ? "bg-text text-ink-0" : "border border-rule-strong bg-ink-0 text-text-2"
                     }`}
                   >
                     {badge}
@@ -77,6 +80,11 @@ export function TableView({
               <div className={`w-full truncate text-left text-[10px] leading-tight ${tone(p.lastAction)}`}>
                 {said ?? " "}
               </div>
+              {strongSeats?.has(p.seat) && !p.folded && (
+                <span className="absolute -bottom-2 right-1 rounded-full border border-neg/50 bg-ink-0 px-1.5 text-[9px] font-semibold leading-[14px] text-neg">
+                  Likely strong
+                </span>
+              )}
             </button>
             {p.bet > 0 && (
               <div

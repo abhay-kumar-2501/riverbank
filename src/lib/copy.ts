@@ -65,9 +65,9 @@ export function actionPlain(tag: string | null): string | null {
     case "ALL-IN":
       return `All-in ${amount}`;
     case "SB":
-      return `Small blind ${amount}`;
+      return `Blind ${amount}`;
     case "BB":
-      return `Big blind ${amount}`;
+      return `Blind ${amount}`;
     default:
       return tag;
   }

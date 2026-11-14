@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { seatLabel, STREET_PLAIN } from "@/lib/copy";
 import type { Card } from "@/lib/poker/cards";
 import {
   type ActionInput,
@@ -13,7 +14,6 @@ import {
   NEXT_STREET,
   potTotal,
   runUntilHero,
-  seatName,
   setBoard,
   setHeroCards,
   setStack,
@@ -25,8 +25,9 @@ import { useAnalysis } from "@/lib/useAnalysis";
 import { ActionDock } from "./ActionDock";
 import { CardPicker } from "./CardPicker";
 import { HeroHud } from "./HeroHud";
+import { Home, type SetupResult } from "./Home";
+import { ExplainSheet, HelpSheet } from "./InfoSheets";
 import { NumberPad } from "./NumberPad";
-import { Setup, type SetupResult } from "./Setup";
 import { TableView } from "./TableView";
 
 const STORAGE_KEY = "holdem-desk:v1";
@@ -38,6 +39,7 @@ interface Saved {
 }
 
 type Picker = { kind: "hero" } | { kind: "deal" } | { kind: "board" } | null;
+type Info = "help" | "explain" | null;
 
 export function App() {
   const [setup, setSetup] = useState<SetupResult | null>(null);
@@ -47,12 +49,13 @@ export function App() {
   });
   const setGame = (g: Game) => setHistory({ game: g, past: [] });
   const [hydrated, setHydrated] = useState(false);
-  const [showSetup, setShowSetup] = useState(false);
+  // The app always opens on the home screen; a saved game can be resumed from there.
+  const [onHome, setOnHome] = useState(true);
   const [picker, setPicker] = useState<Picker>(null);
   const [sizing, setSizing] = useState(false);
   const [stackSeat, setStackSeat] = useState<number | null>(null);
+  const [info, setInfo] = useState<Info>(null);
 
-  // Restore the session after a refresh or a locked phone.
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -107,6 +110,8 @@ export function App() {
       pot: potTotal(game),
       toCall: game.phase === "betting" ? toCallFor(game, hero) : 0,
       heroStack: heroP.stack,
+      history: game.log,
+      heroSeat: hero,
     };
   }, [game, heroP, hero]);
 
@@ -114,14 +119,19 @@ export function App() {
 
   if (!hydrated) return <div className="h-[100dvh] bg-ink-0" />;
 
-  if (!game || !setup || showSetup) {
+  if (!game || !setup || onHome) {
     return (
-      <Setup
+      <Home
         initial={setup}
+        resume={
+          game && setup
+            ? { handNo: game.handNo, players: game.players.length, onResume: () => setOnHome(false) }
+            : null
+        }
         onStart={(r) => {
           setSetup(r);
           setGame(createGame(r.config, r.button));
-          setShowSetup(false);
+          setOnHome(false);
         }}
       />
     );
@@ -130,43 +140,60 @@ export function App() {
   const legal = legalActions(game);
   const opponents = game.players.filter((p) => p.seat !== hero && !p.folded && !p.out).length;
   const nextStreet = NEXT_STREET[game.street];
+  const showAdvice = game.phase === "betting" || game.phase === "deal";
+  const strongSeats = new Set(
+    (analysis.data?.reads ?? []).filter((r) => r.rangeShare < 0.1).map((r) => r.seat),
+  );
 
   const pickerProps = (() => {
     if (picker?.kind === "hero")
-      return { title: "Your cards", count: 2, initial: game.hero, used: game.board };
+      return { title: "Your 2 cards", count: 2, initial: game.hero, used: game.board };
     if (picker?.kind === "deal" && nextStreet)
       return {
-        title: nextStreet[0].toUpperCase() + nextStreet.slice(1),
+        title: `The ${nextStreet}: ${STREET_CARDS[nextStreet]} card${STREET_CARDS[nextStreet] > 1 ? "s" : ""}`,
         count: STREET_CARDS[nextStreet],
         initial: [],
         used: [...game.hero, ...game.board],
       };
     if (picker?.kind === "board" && game.board.length)
-      return { title: "Edit board", count: game.board.length, initial: game.board, used: game.hero };
+      return { title: "Fix the shared cards", count: game.board.length, initial: game.board, used: game.hero };
     return null;
   })();
 
   return (
     <main className="mx-auto flex h-[100dvh] max-w-[520px] flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
-      <header className="flex h-11 shrink-0 items-center justify-between px-4">
-        <div className="flex items-baseline gap-3">
-          <span className="text-[11px] font-semibold tracking-[0.22em] text-text">HAND {game.handNo}</span>
-          <span className="num text-[11px] text-text-3">
-            {game.config.sb}/{game.config.bb}
-          </span>
-          <span className="cap">{game.phase === "complete" ? "done" : game.street}</span>
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-4">
+        <button
+          onClick={() => setOnHome(true)}
+          className="press flex h-8 items-center gap-1 rounded-[7px] border border-rule px-2.5 text-[12px] text-text-2"
+          aria-label="Back to home"
+        >
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+            <path d="M10 3 5 8l5 5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Home
+        </button>
+        <div className="min-w-0 text-center">
+          <div className="truncate text-[13px] font-medium text-text">
+            {game.phase === "complete" ? `Hand ${game.handNo} over` : STREET_PLAIN[game.street]}
+          </div>
+          <div className="num text-[11px] text-text-3">
+            Hand {game.handNo} · Blinds {game.config.sb}/{game.config.bb}
+          </div>
         </div>
         <button
-          onClick={() => setShowSetup(true)}
-          className="press rounded-[6px] border border-rule px-2.5 py-1 text-[11px] font-medium tracking-[0.08em] text-text-2"
+          onClick={() => setInfo("help")}
+          className="press flex h-8 items-center gap-1 rounded-[7px] border border-rule px-2.5 text-[12px] text-text-2"
         >
-          TABLE
+          <span className="flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px]">?</span>
+          Help
         </button>
       </header>
 
       <div className="min-h-0 flex-1 px-1">
         <TableView
           game={game}
+          strongSeats={strongSeats}
           onSeatTap={(s) => setStackSeat(s)}
           onBoardTap={() => {
             if (game.board.length) setPicker({ kind: "board" });
@@ -182,13 +209,15 @@ export function App() {
         data={analysis.data}
         loading={analysis.loading}
         error={analysis.error}
-        showAdvice={game.phase === "betting" || game.phase === "deal"}
+        showAdvice={showAdvice}
         onCardsTap={() => setPicker({ kind: "hero" })}
+        onExplain={() => setInfo("explain")}
       />
 
       <ActionDock
         game={game}
         canUndo={past.length > 0}
+        suggestion={showAdvice && analysis.data ? analysis.data.advice.action : null}
         onAct={(a: ActionInput) => commit((g) => act(g, a))}
         onShortcut={(mode) => commit((g) => runUntilHero(g, mode))}
         onUndo={undo}
@@ -217,16 +246,16 @@ export function App() {
       {legal && (
         <NumberPad
           open={sizing}
-          title={`${legal.isBet ? "Bet" : "Raise to"} · ${legal.seat === hero ? "You" : seatName(legal.seat)}`}
+          title={`How much did ${legal.seat === hero ? "you" : seatLabel(legal.seat, hero)} ${legal.isBet ? "bet" : "raise to"}?`}
           initial={legal.minTo}
           min={legal.minTo}
           max={legal.maxTo}
           quick={[
-            { label: `Min ${legal.minTo}`, value: legal.minTo },
+            { label: `Smallest ${legal.minTo}`, value: legal.minTo },
             { label: `Pot ${potTotal(game)}`, value: Math.max(legal.minTo, potTotal(game)) },
-            { label: `Max ${legal.maxTo}`, value: legal.maxTo },
+            { label: `All-in ${legal.maxTo}`, value: legal.maxTo },
           ]}
-          confirmLabel={(v) => `${legal.isBet ? "BET" : "RAISE TO"} ${v}`}
+          confirmLabel={(v) => `${legal.isBet ? "Bet" : "Raise to"} ${v}`}
           onClose={() => setSizing(false)}
           onConfirm={(v) => {
             setSizing(false);
@@ -238,13 +267,13 @@ export function App() {
       {stackSeat !== null && (
         <NumberPad
           open
-          title={`Stack · ${stackSeat === hero ? "You" : seatName(stackSeat)}`}
+          title={`${stackSeat === hero ? "Your" : `${seatLabel(stackSeat, hero)}'s`} chips`}
           initial={game.players[stackSeat].stack}
           quick={[
-            { label: `Start ${game.config.startStack}`, value: game.config.startStack },
-            { label: "Bust 0", value: 0 },
+            { label: `Starting ${game.config.startStack}`, value: game.config.startStack },
+            { label: "Out of chips", value: 0 },
           ]}
-          confirmLabel={(v) => `SET STACK ${v}`}
+          confirmLabel={(v) => `Set to ${v} chips`}
           onClose={() => setStackSeat(null)}
           onConfirm={(v) => {
             const s = stackSeat;
@@ -253,6 +282,15 @@ export function App() {
           }}
         />
       )}
+
+      <HelpSheet open={info === "help"} onClose={() => setInfo(null)} />
+      <ExplainSheet
+        open={info === "explain"}
+        onClose={() => setInfo(null)}
+        data={analysis.data}
+        hero={hero}
+        opponents={opponents}
+      />
     </main>
   );
 }
