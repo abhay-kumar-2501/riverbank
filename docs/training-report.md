@@ -92,6 +92,67 @@ types), 20% P (strong players). Testing uses groups never trained on.
 
 _Filled in as the overnight stages finish._
 
+### Leakage controls
+
+- Population P is fitted only to the **first 5,000** Pluribus hands; every
+  real-hand evaluation uses only the **other 5,000**.
+- The bias correction and the frequency baseline are fitted only on
+  **Absolute 50NL**; the real next-action tests use **Full Tilt 50NL** and
+  **Absolute 200NL**, which nothing is fitted to.
+- Training, tuning, rollout and test hands use non-overlapping seeds; test
+  populations B and C are never trained on; validation splits hold out
+  whole sessions (action model) or whole decision points (decision model);
+  the decision model's override margin is chosen on validation, not test.
+
+### Opponent-action model (stage 1)
+
+Trained on 6M decisions from the calibrated mix; scored on population B:
+
+| Model | Held-out log loss |
+|---|---|
+| **Learned action model (boosted trees, 21 features)** | **0.638** |
+| Hand-strength table | 0.806 |
+| No hand information | 0.937 |
+
+### Predicting real players' next action (held-out sites, no hole cards)
+
+| | Learned model + real-data bias | Frequency model fitted on real data | Trained tables | Uniform |
+|---|---|---|---|---|
+| Full Tilt 50NL: log loss (29,560 decisions) | **1.052** | 1.080 | 1.090 | 1.676 |
+| Full Tilt 50NL: fold Brier (10,850) | **0.211** | 0.215 | 0.225 | — |
+| Absolute 200NL: log loss (32,115) | **1.007** | 1.027 | 1.027 | 1.674 |
+| Absolute 200NL: fold Brier (11,442) | **0.209** | 0.212 | 0.226 | — |
+
+Without the bias correction the learned model scored 1.092 / 1.042: the
+correction (24 situation keys, fitted on 104,282 Absolute 50NL decisions)
+is what moves it past a model fitted directly to real frequencies.
+
+### Simulated held-out play (9,000 hands, paired against a solid regular)
+
+| Edge over the regular (bb/100) | v2 tables | v3 tables | v3 + action model |
+|---|---|---|---|
+| Population H (fitted to real 50NL) | +31.5 ± 10.7 | +36.8 ± 10.8 | **+45.5 ± 10.8** |
+| Population C (tough) | +23.4 ± 9.1 | +24.4 ± 9.8 | **+28.3 ± 10.0** |
+| Population B (loose, sticky) | +12.1 ± 12.7 | +4.0 ± 13.4 | **+18.3 ± 13.4** |
+
+### Real Pluribus hands (held-out half, 10,000 decisions)
+
+| | v2 tables | v3 tables | v3 + action model + bias |
+|---|---|---|---|
+| Read information (bits/opponent) | 0.254 | 0.258 | 0.251 |
+| Win-chance error (random hands: 12.1 pts) | 10.67 pts | 10.65 pts | **10.58 pts** |
+| Matches Pluribus's move | **79.6%** | 77.2% | 76.4% |
+
+The v3 models expect real players' higher fold rates, so they bet and
+raise more often where Pluribus (playing professionals) checked or
+called: agreement drops a few points while results against real-like
+players improve.
+
+### Strategy re-tuning (population H, 25,000 paired hands each)
+
+Opening ×1.25 (+3.8 ± 2.8) and defending ×1.3 (+3.6 ± 2.9) were positive
+here and in the first sweep, and are now the defaults.
+
 ### First check on real hands (Pluribus vs. pros, every card known)
 
 6,000 sampled decisions, tables v2 (trained on the first bots only):

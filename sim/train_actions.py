@@ -16,7 +16,17 @@ import lightgbm as lgb
 import numpy as np
 
 
-def load(prefix, max_rows=None):
+def load(prefixes, max_rows=None):
+    """One or more data sets (comma-separated prefixes), concatenated in order."""
+    parts = [load_one(p, None) for p in prefixes.split(",")]
+    x = np.concatenate([p[0] for p in parts])
+    y = np.concatenate([p[1] for p in parts])
+    if max_rows and len(y) > max_rows:
+        x, y = x[:max_rows], y[:max_rows]
+    return x, y, parts[0][2]
+
+
+def load_one(prefix, max_rows=None):
     meta = json.load(open(prefix + ".meta.json"))
     x = np.fromfile(prefix + ".x.f32", dtype=np.float32).reshape(-1, meta["numFeatures"])
     y = np.fromfile(prefix + ".y.u8", dtype=np.uint8).astype(np.int32)
@@ -85,7 +95,7 @@ def main():
         "objective": "multiclass",
         "num_class": num_class,
         "learning_rate": 0.08,
-        "num_leaves": 31,
+        "num_leaves": int(__import__("os").environ.get("NUM_LEAVES", "31")),
         "min_data_in_leaf": 400,
         "feature_fraction": 0.9,
         "bagging_fraction": 0.7,

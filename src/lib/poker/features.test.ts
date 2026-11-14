@@ -100,3 +100,37 @@ describe("tree model runtime", () => {
     expect(predictValue(m, Float32Array.from([1]))).toBe(-1);
   });
 });
+
+describe("real-data bias correction", () => {
+  it("keys situations by street, facing, price and players", async () => {
+    const { situationKey } = await import("./features");
+    const facing = new Float32Array(19);
+    facing.set([2, 1, 0.3, 3]);
+    expect(situationKey(facing)).toBe("2|1|2|mw");
+    const open = new Float32Array(19);
+    open.set([1, 0, 0, 2]);
+    expect(situationKey(open)).toBe("1|0|-|hu");
+  });
+
+  it("shifts predicted outcomes and switches off cleanly", async () => {
+    const { setActionModel, setOutcomeBias, outcomeDistribution } = await import("./model");
+    // A one-tree, 11-class model that predicts every outcome equally.
+    const trees = Array.from({ length: 11 }, () => ({ f: [-1], t: [0], l: [-1], r: [-1], v: [0] }));
+    setActionModel({ kind: "gbdt-multiclass", numClass: 11, features: [], trees });
+    const situation = new Float32Array(19);
+    situation.set([1, 1, 0.25, 2]); // flop, facing a bet, price bucket 1, heads-up
+    const read = { seat: 3, preflopTop: 1, excludeTop: 0, preflopLabel: "", streets: [], rows: [] };
+    const board = ["Kh", "9d", "4c"];
+    try {
+      const plain = outcomeDistribution(read, board, situation)!;
+      setOutcomeBias({ bias: { "1|1|1|hu": [0, 0, 0, 0, 0, Math.log(3), 0, 0, 0, 0, 0] } });
+      const biased = outcomeDistribution(read, board, situation)!;
+      expect(biased[5]! / biased[6]!).toBeCloseTo(3 * (plain[5]! / plain[6]!), 5); // folds ×3 relative to calls
+      setOutcomeBias(null);
+      expect(outcomeDistribution(read, board, situation)![5]).toBeCloseTo(plain[5]!, 10);
+    } finally {
+      setActionModel(null);
+      setOutcomeBias(null);
+    }
+  });
+});
