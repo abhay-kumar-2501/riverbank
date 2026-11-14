@@ -2,7 +2,7 @@ import { cardToInt, type Card, isCard } from "./cards";
 import { decidePostflop, decidePreflop, getStrategy, type Advice, type EvOption } from "./decide";
 import { calculateEquity, exactEquityHeadsUp, type EquityResult } from "./equity";
 import { describeHand } from "./evaluator";
-import { drawType } from "./features";
+import { boardTexture, drawType } from "./features";
 import {
   candidateMoves,
   decisionMargin,
@@ -364,6 +364,8 @@ export interface DecisionInfo {
   chosen: number;
   /** True when the learned model changed the advice. */
   learned: boolean;
+  /** Simulator-only extras (set only with `withDecision`, never in API responses). */
+  sim?: { board: number[]; engineChosen: number };
 }
 
 export function analyze(req: AnalyzeRequest, opts: AnalyzeOptions = {}): AnalyzeResponse {
@@ -495,6 +497,40 @@ function stripOverride(d: DecisionInfo & { override?: Advice }): DecisionInfo {
 /** Smallest predicted gain (big blinds) ever allowed to override the advice; the model file's own margin applies above it. */
 const LEARNED_MARGIN_FLOOR = 0.1;
 
+// TEMPORARY wet-board guard. The decision model does not see board texture yet, so on a
+// board with flush or straight draws it can trade a strong bet for a slow-play that gives
+// free cards. Before the river on such a board, it may not replace a bet, raise or all-in
+// with a check or call. Remove this block (and its test) once the model has texture features.
+let wetBoardGuard = true;
+/** Turn the wet-board guard off or on (the simulator compares both). */
+export function setWetBoardGuard(on: boolean): void {
+  wetBoardGuard = on;
+}
+// All-in limits. Against simulated players the model learned two all-ins that real players
+// punish: shoving 100 big blinds preflop with big pairs (bots call too wide) and huge all-in
+// bluffs on later streets (bots fold too often). The learned layer may not turn the engine's
+// move into a preflop all-in above DEEP_SHOVE_BB, nor into an all-in bigger than
+// OVERBET_SHOVE_POTS × pot when the hand wins less than half the time.
+const DEEP_SHOVE_BB = 25;
+const OVERBET_SHOVE_POTS = 1.5;
+let deepShoveGuard = true;
+/** Turn the all-in limits off or on (the simulator compares both). */
+export function setDeepShoveGuard(on: boolean): void {
+  deepShoveGuard = on;
+}
+function blockedShove(street: string, from: Candidate, to: Candidate, bigBlind: number, pot: number, streetTo: number, equity: number): boolean {
+  if (!deepShoveGuard || to.id !== 5 || from.id === 5) return false;
+  if (street === "preflop") return to.to > DEEP_SHOVE_BB * bigBlind;
+  return equity < 0.5 && to.to - streetTo > OVERBET_SHOVE_POTS * pot;
+}
+
+function blockedByWetBoard(street: string, board: number[], from: Candidate, to: Candidate): boolean {
+  if (!wetBoardGuard || (street !== "flop" && street !== "turn")) return false;
+  if (from.id < 2 || to.id !== 1) return false;
+  const [, flushy, straighty] = boardTexture(board);
+  return flushy >= 2 || straighty === 1;
+}
+
 function learnedDecision(
   req: AnalyzeRequest,
   model: OpponentModel,
@@ -555,15 +591,18 @@ function learnedDecision(
     if (chosen < 0) chosen = moves.findIndex((m) => m.id === 1);
   }
 
+  const sim = opts.withDecision ? { board: boardI, engineChosen: chosen } : undefined;
   const m = opts.noLearned ? null : getDecisionModel();
-  if (!m) return { context, moves, gains: null, chosen, learned: false };
-  const gains = scoreMoves(m, context, moves);
+  if (!m) return { context, moves, gains: null, chosen, learned: false, sim };
+  const gains = scoreMoves(m, context, moves, boardI);
   let best = chosen;
   gains.forEach((g, i) => {
     if (g > gains[best]) best = i;
   });
   const margin = Math.max(LEARNED_MARGIN_FLOOR, decisionMargin(m));
-  if (best === chosen || gains[best] - gains[chosen] < margin) return { context, moves, gains, chosen, learned: false };
+  if (best === chosen || gains[best] - gains[chosen] < margin) return { context, moves, gains, chosen, learned: false, sim };
+  if (blockedByWetBoard(street, boardI, moves[chosen], moves[best])) return { context, moves, gains, chosen, learned: false, sim };
+  if (blockedShove(street, moves[chosen], moves[best], bigBlind, req.pot, streetTo, equity)) return { context, moves, gains, chosen, learned: false, sim };
 
   const mv = moves[best];
   // Gains are in big blinds; say it that way so it reads right in any currency.
@@ -597,5 +636,5 @@ function learnedDecision(
       reason: `${win} · ${beats}`,
     };
   }
-  return { context, moves, gains, chosen: best, learned: true, override };
+  return { context, moves, gains, chosen: best, learned: true, override, sim };
 }

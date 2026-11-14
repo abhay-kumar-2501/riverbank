@@ -345,6 +345,24 @@ group. Adding session tracking (+10 bb/100) gives the full live app.
 | Win-chance error (vs. 11.9 pts for random hands) | 10.4 pts | 10.4 pts | 11.9 pts |
 | Advice matches Pluribus's move (fold / check-call / bet-raise) | 76.4% | **81.7%** | 66.3% |
 
+### Safety rules on the learned layer (after the overnight run)
+
+A probe of standard spots (110 preflop, 228 postflop) found repeated
+plays that work against the simulated players but that real players
+punish. Three small rules now stop the learned layer from making them.
+The engine's own advice stands in those spots:
+
+| Rule | What it stops | Same deals with − without (bb/100, seeds 17,000,000+) |
+|---|---|---|
+| Wet-board guard (temporary) | On the flop or turn with a flush or straight draw on board, trading a bet or raise for a check or call | +1.0 ± 1.9 |
+| No deep preflop all-ins | Shoving 100 big blinds preflop with big pairs (bots call too wide) | −1.9 ± 3.4, together with the next rule |
+| No oversized all-in bluffs | All-ins over 1.5× the pot with under a 50% chance of winning (bots fold too often) | (measured together with the rule above) |
+
+Neither change is statistically significant against the simulated players, and both
+rules remove plays that only pay against them. The guard is temporary: it
+comes out once a decision model that sees board texture beats the current
+model with the guard on (below).
+
 ## Playing against Claude Haiku
 
 `sim/haiku.ts` plays the helper against Claude Haiku 5.5 in duplicate

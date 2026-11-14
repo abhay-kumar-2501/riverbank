@@ -311,4 +311,104 @@ describe("learned decision model", () => {
   it("leaves the advice alone without a model", () => {
     expect(analyze(flop).decision?.learned ?? false).toBe(false);
   });
+
+  it("never lets the learned layer turn a deep-stacked preflop move into an all-in", async () => {
+    const { setDecisionModel } = await import("./learned");
+    // A stub model that always prefers all-in (action id 5) by 5 big blinds.
+    const prefersShove = {
+      kind: "gbdt-regression",
+      numClass: 1,
+      features: [],
+      trees: [{ f: [24, -1, -1], t: [4.5, 0, 0], l: [1, -1, -1], r: [2, -1, -1], v: [0, 0, 5] }],
+    };
+    setDecisionModel(prefersShove);
+    try {
+      const deep = preflop("As Ah", 2, [...BLINDS], 2, 3); // 100 big blinds
+      expect(analyze(deep).advice.label).not.toBe("All-in");
+      expect(analyze(deep).decision?.learned ?? false).toBe(false);
+      const short = { ...deep, heroStack: 36 }; // 18 big blinds: shoving is a normal play
+      expect(analyze(short).advice.label).toBe("All-in");
+    } finally {
+      setDecisionModel(null);
+    }
+  });
+
+  it("never lets the learned layer turn a bluff into an all-in many times the pot", async () => {
+    const { setDecisionModel } = await import("./learned");
+    const prefersShove = {
+      kind: "gbdt-regression",
+      numClass: 1,
+      features: [],
+      trees: [{ f: [24, -1, -1], t: [4.5, 0, 0], l: [1, -1, -1], r: [2, -1, -1], v: [0, 0, 5] }],
+    };
+    const river = (hero: string): AnalyzeRequest => ({
+      hero: h(hero),
+      board: h("Kd 9s 4c 2h Jd"),
+      opponents: 1,
+      pot: 11,
+      toCall: 0,
+      heroStack: 195,
+      heroSeat: 8,
+      history: [...BLINDS, ...folds(2, 3, 4, 5, 6, 7), P(8, "preflop", "raise", 5), ...folds(0), P(1, "preflop", "call", 5), P(1, "flop", "check", 0), P(8, "flop", "check", 0), P(1, "turn", "check", 0), P(8, "turn", "check", 0), P(1, "river", "check", 0)],
+      buttonSeat: 8,
+      liveSeats: [0, 1, 8],
+    });
+    setDecisionModel(prefersShove);
+    try {
+      expect(analyze(river("7h 6h")).advice.label).not.toBe("All-in"); // nothing: no 18× pot bluff
+      expect(analyze(river("Kh Ks")).advice.label).toBe("All-in"); // a set may still shove for value
+    } finally {
+      setDecisionModel(null);
+    }
+  });
+
+  // TEMPORARY: remove with the wet-board guard in analyze.ts.
+  it("keeps the engine's raise on a wet board before the river instead of a learned slow-play", async () => {
+    const { setDecisionModel } = await import("./learned");
+    const { setWetBoardGuard } = await import("./analyze");
+    // A stub model that always prefers check/call (action id 1) by 5 big blinds.
+    const prefersCall = {
+      kind: "gbdt-regression",
+      numClass: 1,
+      features: [],
+      trees: [{ f: [24, 24, -1, -1, -1], t: [1.5, 0.5, 0, 0, 0], l: [1, 2, -1, -1, -1], r: [4, 3, -1, -1, -1], v: [0, 0, 0, 5, 0] }],
+    };
+    const turn = (board: string): AnalyzeRequest => ({
+      hero: h("4s 4c"),
+      board: h(board),
+      opponents: 1,
+      pot: 75,
+      toCall: 48,
+      heroStack: 152,
+      heroSeat: 8,
+      history: [
+        ...BLINDS,
+        ...folds(2, 3, 4, 5, 6, 7),
+        P(8, "preflop", "raise", 5),
+        ...folds(0),
+        P(1, "preflop", "call", 5),
+        P(1, "flop", "check", 0),
+        P(8, "flop", "bet", 8),
+        P(1, "flop", "call", 8),
+        P(1, "turn", "bet", 48),
+      ],
+      ...NINE,
+    });
+    setDecisionModel(prefersCall);
+    try {
+      const wet = turn("Qd 9h 4h 2c"); // two hearts: a flush draw is out there
+      expect(analyze(wet, BASE).advice.action).toBe("raise");
+      expect(analyze(wet).advice.action).toBe("raise");
+      expect(analyze(wet).decision?.learned ?? false).toBe(false);
+      setWetBoardGuard(false);
+      expect(analyze(wet).advice.action).toBe("call");
+      setWetBoardGuard(true);
+      // A dry board (no two of a suit, no straight draw): the learned call still applies.
+      const dry = turn("Kd 8s 4h 2c");
+      expect(analyze(dry).advice.action).toBe("call");
+    } finally {
+      setWetBoardGuard(true);
+      setDecisionModel(null);
+    }
+  });
 });

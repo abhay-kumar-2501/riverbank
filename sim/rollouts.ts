@@ -27,6 +27,8 @@ export interface RolloutData {
   /** State index of each row, and whether the row is the current policy's move. */
   state: Int32Array;
   isDefault: Uint8Array;
+  /** Whether the row is the base engine's own move (before any learned override). */
+  isBase: Uint8Array;
 }
 
 const FAST = { iterations: 2500, evIterations: 1200 };
@@ -72,8 +74,9 @@ class Grow {
   net: number[] = [];
   state: number[] = [];
   isDefault: number[] = [];
+  isBase: number[] = [];
   rows = 0;
-  push(features: Float32Array, y: number, net: number, state: number, isDefault: boolean) {
+  push(features: Float32Array, y: number, net: number, state: number, isDefault: boolean, isBase: boolean) {
     const n = DECISION_FEATURES.length;
     if ((this.rows + 1) * n > this.x.length) {
       const nx = new Float32Array(this.x.length * 2);
@@ -85,6 +88,7 @@ class Grow {
     this.net.push(net);
     this.state.push(state);
     this.isDefault.push(isDefault ? 1 : 0);
+    this.isBase.push(isBase ? 1 : 0);
     this.rows++;
   }
 }
@@ -122,9 +126,10 @@ export function collectRollouts(seed: number, count: number, pop: Population, st
     void baseNet;
     const mean = nets.reduce((a, b) => a + b, 0) / nets.length;
     const stateId = stateOffset + states++;
+    const engineChosen = info.sim?.engineChosen ?? info.chosen;
     info.moves.forEach((mv, j) => {
-      decisionVector(info.context, mv, feat);
-      out.push(feat, nets[j] - mean, nets[j], stateId, j === info.chosen);
+      decisionVector(info.context, mv, feat, info.sim?.board ?? []);
+      out.push(feat, nets[j] - mean, nets[j], stateId, j === info.chosen, j === engineChosen);
     });
   }
   return {
@@ -135,5 +140,6 @@ export function collectRollouts(seed: number, count: number, pop: Population, st
     net: Float32Array.from(out.net),
     state: Int32Array.from(out.state),
     isDefault: Uint8Array.from(out.isDefault),
+    isBase: Uint8Array.from(out.isBase),
   };
 }

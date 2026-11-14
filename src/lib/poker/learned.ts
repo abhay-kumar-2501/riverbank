@@ -1,5 +1,6 @@
 import decisionModelJson from "./decisionModel.json";
 import { loadGbdt, predictValue, type Gbdt, type GbdtJson } from "./gbdt";
+import { boardTexture } from "./features";
 import type { HistoryEntry } from "./ranges";
 
 /**
@@ -84,7 +85,29 @@ export const DECISION_FEATURES = [
   "rangeMean",
   "action", // candidate move id
   "amountShare", // chips the move adds ÷ pot
+  // Board texture (appended so models trained without it keep working; -1 / 0 preflop).
+  "boardPaired", // 1 if two board cards share a rank
+  "boardSuited", // most board cards of one suit (2 = flush draw possible, 3+ = flush possible)
+  "boardConnected", // most distinct board ranks inside any five-rank window (3+ = straight possible)
+  "boardHigh", // highest board rank, 0 = deuce … 12 = ace
 ];
+
+/** Most distinct board ranks that fit in one five-rank window (ace plays high and low). */
+export function boardConnectedness(board: number[]): number {
+  const ranks = new Set<number>();
+  for (const c of board) {
+    const r = c >> 2;
+    ranks.add(r);
+    if (r === 12) ranks.add(-1);
+  }
+  let best = 0;
+  for (let lo = -1; lo <= 8; lo++) {
+    let n = 0;
+    for (let r = lo; r < lo + 5; r++) if (ranks.has(r)) n++;
+    best = Math.max(best, n);
+  }
+  return best;
+}
 
 export interface DecisionContext {
   street: MoveState["street"];
@@ -114,7 +137,12 @@ export interface DecisionContext {
   rangeMean: number;
 }
 
-export function decisionVector(c: DecisionContext, move: Candidate, out = new Float32Array(DECISION_FEATURES.length)): Float32Array {
+export function decisionVector(
+  c: DecisionContext,
+  move: Candidate,
+  out = new Float32Array(DECISION_FEATURES.length),
+  board: number[] = [],
+): Float32Array {
   const pot = Math.max(1, c.pot);
   const streetIdx = { preflop: 0, flop: 1, turn: 2, river: 3 }[c.street];
   const add = move.id === 0 ? 0 : Math.max(0, move.to - c.streetTo);
@@ -145,9 +173,16 @@ export function decisionVector(c: DecisionContext, move: Candidate, out = new Fl
     c.rangeMean,
     move.id,
     add / pot,
+    ...boardVector(board),
   ];
   for (let i = 0; i < v.length; i++) out[i] = v[i];
   return out;
+}
+
+function boardVector(board: number[]): [number, number, number, number] {
+  if (board.length < 3) return [-1, 0, 0, -1];
+  const [paired, suited, , high] = boardTexture(board);
+  return [paired, suited, boardConnectedness(board), high];
 }
 
 let MODEL: Gbdt | null = null;
@@ -173,9 +208,9 @@ export function setDecisionModel(json: Partial<GbdtJson> | null): void {
 }
 
 /** Predicted gain (in big blinds) of each candidate move. */
-export function scoreMoves(m: Gbdt, c: DecisionContext, moves: Candidate[]): number[] {
+export function scoreMoves(m: Gbdt, c: DecisionContext, moves: Candidate[], board: number[] = []): number[] {
   const x = new Float32Array(DECISION_FEATURES.length);
-  return moves.map((mv) => predictValue(m, decisionVector(c, mv, x)));
+  return moves.map((mv) => predictValue(m, decisionVector(c, mv, x, board)));
 }
 
 /** Opponents' bets and raises on the latest street of the log. */

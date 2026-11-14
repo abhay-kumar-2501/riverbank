@@ -8,6 +8,7 @@ import { collectActions, type ActionData } from "./actions";
 import { collectRollouts, type RolloutData } from "./rollouts";
 import { setActionModel } from "../src/lib/poker/model";
 import { setDecisionModel } from "../src/lib/poker/learned";
+import { setWetBoardGuard } from "../src/lib/poker/analyze";
 import { DECISION_FEATURES } from "../src/lib/poker/learned";
 import { POP_A, POP_B, POP_C, type Population } from "./bots";
 import { collect, emptyCounts, mergeCounts, type Counts } from "./collect";
@@ -109,6 +110,8 @@ function loadJson<T>(path: string | null | undefined): T | null {
 function runTask(task: Task): Counts | EvalResult | ActionData | RolloutData | PopStats | RealEval | ActionScore | BiasData {
   // Every task may carry the real-data bias correction for the action model.
   setOutcomeBias(loadJson((task as { bias?: string | null }).bias));
+  // The wet-board guard is on unless a task says otherwise (eval modes also set it per mode).
+  setWetBoardGuard((task as { guard?: string }).guard !== "off");
   if (task.kind === "collect") return collect(task.seed, task.count, getPop(task.pop));
   if (task.kind === "actions") return collectActions(task.seed, task.count, getPop(task.pop));
   if (task.kind === "simstats") return simStats(task.seed, task.count, task.population);
@@ -259,7 +262,7 @@ async function main() {
         bias: a.bias ?? null,
       } as Task);
     mkdirSync(dirname(a.out), { recursive: true });
-    for (const ext of ["x.f32", "y.f32", "net.f32", "state.i32", "def.u8"]) writeFileSync(`${a.out}.${ext}`, "");
+    for (const ext of ["x.f32", "y.f32", "net.f32", "state.i32", "def.u8", "base.u8"]) writeFileSync(`${a.out}.${ext}`, "");
     let rows = 0;
     let states = 0;
     const buf = (t: ArrayBufferView) => Buffer.from(t.buffer, t.byteOffset, t.byteLength);
@@ -269,6 +272,7 @@ async function main() {
       appendFileSync(`${a.out}.net.f32`, buf(r.net));
       appendFileSync(`${a.out}.state.i32`, buf(r.state));
       appendFileSync(`${a.out}.def.u8`, buf(r.isDefault));
+      appendFileSync(`${a.out}.base.u8`, buf(r.isBase));
       rows += r.rows;
       states += r.states;
       if (done % 5 === 0 || done === tasks.length) log(`${states.toLocaleString()} decision points, ${rows.toLocaleString()} rows (${done}/${tasks.length})`);
@@ -407,6 +411,7 @@ async function main() {
         actionModel: a.am && a.am !== "none" ? a.am : null,
         decisionModel: a.dm && a.dm !== "none" ? a.dm : null,
         bias: a.bias ?? null,
+        guard: a.guard ?? "on",
       } as Task);
     let tot: RealEval | null = null;
     await parallel<RealEval>(tasks, (r, done) => {

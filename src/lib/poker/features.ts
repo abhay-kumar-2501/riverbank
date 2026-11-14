@@ -138,7 +138,8 @@ export function styleFeatures(s: StyleStat | undefined): [number, number, number
   return [vpip, pfr, agg, Math.log1p(n)];
 }
 
-function boardTexture(board: number[]): [number, number, number, number] {
+/** [paired, most cards of one suit, three ranks within a five-rank window, highest rank] for board cards as ints. */
+export function boardTexture(board: number[]): [number, number, number, number] {
   const ranks = board.map((c) => c >> 2);
   const paired = new Set(ranks).size < ranks.length ? 1 : 0;
   const suits = [0, 0, 0, 0];
