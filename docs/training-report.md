@@ -153,6 +153,37 @@ players improve.
 Opening ×1.25 (+3.8 ± 2.8) and defending ×1.3 (+3.6 ± 2.9) were positive
 here and in the first sweep, and are now the defaults.
 
+### Learned decisions from counterfactual rollouts (stage 3)
+
+240,000 simulated hands; at 94,000 decision points every candidate move
+(fold, check/call, three bet sizes, all-in) was replayed on identical
+cards, with the opponents' random choices pinned (common random numbers).
+A 5-model GBDT ensemble learned each move's gain over the average move.
+Decision points were split 80/10/10; the override margin was chosen on
+the validation tenth only.
+
+| | Gain per decision (bb) | Moves changed |
+|---|---|---|
+| Validation, chosen margin 0.25 bb | +0.36 | 44% |
+| **Test tenth (never seen)** | **+0.36 ± 0.14** | 44% |
+
+Held-out play, 12,000 deals per group (seeds 6,000,000+; no seed overlap
+with any training, tuning or rollout data), bb/100 with the same cards
+for every player type:
+
+| Opponents | Helper + learned | Helper, no learned | Solid regular | Learned − no learned |
+|---|---|---|---|---|
+| B (loose, never trained on) | 110.1 | 56.7 | 47.0 | **+53.4 ± 21.8** |
+| C (tough, never trained on) | 122.4 | 44.5 | 0.1 | **+77.9 ± 17.8** |
+| H (fitted to real 50NL) | 111.8 | 61.8 | 22.7 | **+50.0 ± 17.3** |
+| P (fitted to pros, training half) | 156.5 | 64.9 | 22.5 | **+91.7 ± 17.6** |
+
+Win-chance estimates stay calibrated (predicted → true within 1–2 points
+in every decile). Fold predictions are well calibrated against C, H and P;
+against the loose group B the helper expects about 13 points more folds
+than happen. That group calls much more than any real population
+measured, and the learned layer still adds +53 bb/100 there.
+
 ### First check on real hands (Pluribus vs. pros, every card known)
 
 6,000 sampled decisions, tables v2 (trained on the first bots only):
