@@ -161,6 +161,12 @@ export function getDecisionModel(): Gbdt | null {
   return MODEL;
 }
 
+/** Override margin (big blinds) chosen on validation data when the model was trained. */
+export function decisionMargin(m: Gbdt): number {
+  const v = Number((m.meta as { margin?: unknown }).margin);
+  return Number.isFinite(v) ? v : 0.25;
+}
+
 export function setDecisionModel(json: Partial<GbdtJson> | null): void {
   MODEL = loadGbdt(json);
   loaded = true;

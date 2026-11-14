@@ -75,8 +75,10 @@ export const DEFAULT_STRATEGY: StrategyParams = {
   realizeOOP: 0.9,
   betSizes: [0.33, 0.66, 1],
   raiseSizes: [0.75, 1.25],
-  openScale: 1,
-  defendScale: 1,
+  // Tuned in paired simulations against players fitted to real 50NL hands
+  // (positive in both sweeps; see docs/training-report.md).
+  openScale: 1.25,
+  defendScale: 1.3,
   threeBetScale: 1,
 };
 

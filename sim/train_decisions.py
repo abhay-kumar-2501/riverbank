@@ -45,6 +45,25 @@ def load_one(prefix):
     return x, y, net, state, default, meta
 
 
+def export_ensemble(boosters, meta, path, extra):
+    """One model file whose prediction is the average of the boosters (leaf values ÷ K)."""
+    import tempfile, os
+    k = len(boosters)
+    trees = []
+    for b in boosters:
+        tmp = tempfile.NamedTemporaryFile(suffix=".json", delete=False).name
+        export(b, meta, tmp, {})
+        part = json.load(open(tmp))
+        os.unlink(tmp)
+        n_used = b.best_iteration or b.num_trees()
+        for t in part["trees"][:n_used]:
+            t["v"] = [round(v / k, 6) for v in t["v"]]
+            trees.append(t)
+    out = {"kind": "gbdt-regression", "numClass": 1, "features": meta["features"], "trees": trees, "meta": extra}
+    with open(path, "w") as fh:
+        json.dump(out, fh, separators=(",", ":"))
+
+
 def policy_gain(pred, net, state, default, margin):
     """Mean gain (bb/decision) of switching to the model's pick when it beats the current move by `margin`."""
     order = np.argsort(state, kind="stable")
@@ -90,28 +109,47 @@ def main():
         "num_threads": 10,
         "verbose": -1,
     }
-    dtrain = lgb.Dataset(x[train], yc[train])
-    dvalid = lgb.Dataset(x[valid], yc[valid], reference=dtrain)
-    booster = lgb.train(
-        params,
-        dtrain,
-        num_boost_round=rounds,
-        valid_sets=[dvalid],
-        callbacks=[lgb.early_stopping(50, verbose=False), lgb.log_evaluation(100)],
-    )
-    print(f"trained {booster.best_iteration or booster.num_trees()} rounds in {time.time() - t0:.0f}s", flush=True)
+    # Ensemble: several boosters on different random subsamples, averaged.
+    boosters = []
+    n_models = int(__import__("os").environ.get("ENSEMBLE", "5"))
+    for k in range(n_models):
+        p = dict(params, seed=17 + k, bagging_seed=101 + k, feature_fraction_seed=211 + k)
+        dtrain = lgb.Dataset(x[train], yc[train])
+        dvalid = lgb.Dataset(x[valid], yc[valid], reference=dtrain)
+        b = lgb.train(
+            p,
+            dtrain,
+            num_boost_round=rounds,
+            valid_sets=[dvalid],
+            callbacks=[lgb.early_stopping(50, verbose=False), lgb.log_evaluation(200)],
+        )
+        boosters.append(b)
+        print(f"model {k + 1}/{n_models}: {b.best_iteration} rounds ({time.time() - t0:.0f}s)", flush=True)
 
-    pred = booster.predict(x[test], num_iteration=booster.best_iteration)
-    results = {}
-    for margin in (0.0, 0.25, 0.5, 1.0):
-        mean, se, rate, oracle, n = policy_gain(pred, net[test], state[test], default[test], margin)
-        results[str(margin)] = {"gain": float(mean), "se": float(se), "switchRate": float(rate)}
-        print(f"held-out policy gain (margin {margin}): {mean:+.3f} ± {se:.3f} bb/decision · switches {rate:.1%} · oracle {oracle:+.2f} · n={n}")
+    def predict(rows):
+        return np.mean([b.predict(rows, num_iteration=b.best_iteration) for b in boosters], axis=0)
+
+    # Choose the override margin on the VALIDATION split; report the test split only for that choice.
+    margins = (0.0, 0.25, 0.5, 1.0, 1.5)
+    pv = predict(x[valid])
+    val = {m: policy_gain(pv, net[valid], state[valid], default[valid], m) for m in margins}
+    for m in margins:
+        g, se, rate, _, n = val[m]
+        print(f"validation gain (margin {m}): {g:+.3f} ± {se:.3f} bb/decision · switches {rate:.1%} · n={n}")
+    best_margin = max(margins, key=lambda m: val[m][0] - val[m][1])
+    pt = predict(x[test])
+    g, se, rate, oracle, n = policy_gain(pt, net[test], state[test], default[test], best_margin)
+    g0, se0, rate0, _, _ = policy_gain(pt, net[test], state[test], default[test], 0.0)
+    print(f"chosen margin {best_margin} (on validation)")
+    print(f"TEST policy gain at chosen margin: {g:+.3f} ± {se:.3f} bb/decision · switches {rate:.1%} · oracle {oracle:+.2f} · n={n}")
+    print(f"(test gain at margin 0 for reference: {g0:+.3f} ± {se0:.3f}, switches {rate0:.1%})")
+    results = {"chosenMargin": best_margin, "test": {"gain": float(g), "se": float(se), "switchRate": float(rate), "n": int(n)}}
+    booster = boosters[0]
 
     imp = booster.feature_importance("gain")
     order = np.argsort(-imp)
     print("feature importance: " + ", ".join(f"{meta['features'][i]} {imp[i] / imp.sum():.1%}" for i in order[:12]))
-    export(booster, meta, out_path, {"rows": int(len(y)), "heldOut": results, "rounds": booster.best_iteration})
+    export_ensemble(boosters, meta, out_path, {"rows": int(len(y)), "heldOut": results, "margin": best_margin, "models": len(boosters)})
     print(f"exported → {out_path}")
 
 

@@ -71,8 +71,9 @@ describe("preflop by position", () => {
   it("folds K-10 offsuit under the gun but raises it on the button", () => {
     const utg = analyze(preflop("Kd Tc", 2, BLINDS, 2, 3));
     expect(utg.advice.action).toBe("fold");
-    expect(utg.advice.reason).toMatch(/^8 still to act · play top 12% · yours top (\d+)%$/);
-    expect(Number(utg.advice.reason.match(/yours top (\d+)%/)![1])).toBeGreaterThan(12);
+    // Opening ranges are scaled ×1.25 (tuned on real-like players): under the gun plays the top 15%.
+    expect(utg.advice.reason).toMatch(/^8 still to act · play top 15% · yours top (\d+)%$/);
+    expect(Number(utg.advice.reason.match(/yours top (\d+)%/)![1])).toBeGreaterThan(15);
 
     const btn = analyze(preflop("Kd Tc", 8, [...BLINDS, ...folds(2, 3, 4, 5, 6, 7)], 2, 3));
     expect(btn.advice.action).toBe("raise");

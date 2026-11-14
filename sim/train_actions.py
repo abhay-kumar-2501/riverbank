@@ -31,7 +31,7 @@ def logloss(p, y):
 
 
 def export(booster, meta, path, extra):
-    dump = booster.dump_model()
+    dump = booster.dump_model(num_iteration=booster.best_iteration or -1)
     num_class = dump["num_class"]
     trees = []
     for info in dump["tree_info"]:

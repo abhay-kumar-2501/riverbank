@@ -5,6 +5,7 @@ import { describeHand } from "./evaluator";
 import { drawType } from "./features";
 import {
   candidateMoves,
+  decisionMargin,
   getDecisionModel,
   opponentAggression,
   scoreMoves,
@@ -490,8 +491,8 @@ function stripOverride(d: DecisionInfo & { override?: Advice }): DecisionInfo {
   return rest;
 }
 
-/** Minimum predicted gain (big blinds) before the learned model overrides the advice. */
-const LEARNED_MARGIN = 0.25;
+/** Smallest predicted gain (big blinds) ever allowed to override the advice; the model file's own margin applies above it. */
+const LEARNED_MARGIN_FLOOR = 0.1;
 
 function learnedDecision(
   req: AnalyzeRequest,
@@ -560,7 +561,8 @@ function learnedDecision(
   gains.forEach((g, i) => {
     if (g > gains[best]) best = i;
   });
-  if (best === chosen || gains[best] - gains[chosen] < LEARNED_MARGIN) return { context, moves, gains, chosen, learned: false };
+  const margin = Math.max(LEARNED_MARGIN_FLOOR, decisionMargin(m));
+  if (best === chosen || gains[best] - gains[chosen] < margin) return { context, moves, gains, chosen, learned: false };
 
   const mv = moves[best];
   const gainChips = Math.round((gains[best] - gains[chosen]) * bigBlind);
