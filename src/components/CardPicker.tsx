@@ -80,7 +80,7 @@ export function CardPicker({
             camera ? "border-brass text-brass" : "border-rule text-text-2"
           }`}
         >
-          <CameraIcon size={14} /> SCAN
+          <CameraIcon size={14} /> Scan
         </button>
       }
     >
@@ -104,7 +104,7 @@ export function CardPicker({
           </button>
         ))}
         <span className="ml-2 text-[11px] text-text-3">
-          {cards.length < count ? (rank || suit ? "Now the " + (rank ? "suit" : "rank") : "Rank, then suit") : "Tap a card to change it"}
+          {cards.length < count ? (rank || suit ? "Now tap the " + (rank ? "suit" : "number") : "Tap the number, then the suit") : "Tap a card to remove it"}
         </span>
       </div>
 
@@ -156,7 +156,7 @@ export function CardPicker({
           disabled={cards.length !== count}
           className="press h-11 rounded-[8px] bg-brass text-[12px] font-semibold tracking-[0.1em] text-ink-0"
         >
-          CONFIRM
+          Done
         </button>
       </div>
     </Sheet>

@@ -55,7 +55,14 @@ export function CameraCapture({ onDetected }: { onDetected: (cards: Card[]) => v
     c.getContext("2d")?.drawImage(v, 0, 0);
     v.pause();
     setStatus("frozen");
-    const cards = await detectCards(c);
+    setMessage("Reading cards…");
+    let cards: Card[];
+    try {
+      cards = await detectCards(c);
+    } catch (e) {
+      setMessage(`${(e as Error).message}. Pick the cards below.`);
+      return;
+    }
     if (cards.length) {
       onDetected(cards);
       setMessage(`Detected ${cards.join(" ")}. Check below.`);

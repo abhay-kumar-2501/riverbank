@@ -50,6 +50,7 @@
   --color-neg-dim: var(--neg-dim);
   --font-sans: var(--font-inter);
   --font-mono: var(--font-mono-face);
+  --font-display: var(--font-display-face);
 }
 
 html,

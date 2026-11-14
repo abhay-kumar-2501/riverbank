@@ -74,7 +74,7 @@ export const STREET_CARDS: Record<Street, number> = { preflop: 0, flop: 3, turn:
 
 const clone = (g: Game): Game => structuredClone(g);
 
-export const seatName = (seat: number) => `S${seat + 1}`;
+export const seatName = (seat: number) => `Seat ${seat + 1}`;
 
 const winsText = (g: Game, seat: number, amount: number) =>
   seat === g.config.heroSeat ? `You win ${amount}` : `${seatName(seat)} wins ${amount}`;

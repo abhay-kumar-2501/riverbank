@@ -1,25 +1,23 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { positionPlain, seatLabel, STREET_CARDS_PLAIN } from "@/lib/copy";
 import {
   type ActionInput,
   type Game,
   legalActions,
-  nextStreetLabel,
+  NEXT_STREET,
   positions,
   potTotal,
-  seatName,
-  STREET_CARDS,
-  NEXT_STREET,
 } from "@/lib/poker/game";
 
 interface Preset {
-  label: string;
+  word: string;
   to: number;
   allIn?: boolean;
 }
 
-/** Sizing buttons for the player to act. Every preset is one tap = one action. */
+/** Sizing buttons for whoever is acting. One tap records the bet. */
 function buildPresets(g: Game): Preset[] {
   const legal = legalActions(g);
   if (!legal || !legal.canRaise) return [];
@@ -28,15 +26,15 @@ function buildPresets(g: Game): Preset[] {
   const raw: Preset[] = [];
 
   if (legal.isBet) {
-    for (const [label, f] of [["⅓", 1 / 3], ["½", 1 / 2], ["¾", 3 / 4], ["Pot", 1]] as const) {
-      raw.push({ label, to: Math.round(pot * f) });
-    }
+    raw.push({ word: "Small", to: Math.round(pot / 3) });
+    raw.push({ word: "Half pot", to: Math.round(pot / 2) });
+    raw.push({ word: "Pot", to: pot });
   } else {
     const unopened = g.street === "preflop" && g.currentBet === g.config.bb;
-    const mults = unopened ? [2.5, 3, 4] : [2.5, 3];
-    for (const m of mults) raw.push({ label: `${m}×`, to: Math.round(g.currentBet * m) });
-    // Pot-size raise: call, then raise the size of the pot after the call.
-    raw.push({ label: "Pot", to: g.currentBet + pot + toCall });
+    raw.push({ word: unopened ? "Small" : "Min", to: unopened ? Math.round(g.currentBet * 2.5) : minTo });
+    raw.push({ word: "Normal", to: g.currentBet * 3 });
+    // Pot-size raise: call, then add the size of the pot after the call.
+    raw.push({ word: "Pot", to: g.currentBet + pot + toCall });
   }
 
   const out: Preset[] = [];
@@ -47,13 +45,14 @@ function buildPresets(g: Game): Preset[] {
     seen.add(to);
     out.push({ ...p, to });
   }
-  out.push({ label: "All-in", to: maxTo, allIn: true });
+  out.push({ word: "All-in", to: maxTo, allIn: true });
   return out;
 }
 
 export function ActionDock({
   game,
   canUndo,
+  suggestion,
   onAct,
   onShortcut,
   onUndo,
@@ -65,6 +64,8 @@ export function ActionDock({
 }: {
   game: Game;
   canUndo: boolean;
+  /** Suggested action for the hero, highlighted when it's their turn. */
+  suggestion: "fold" | "check" | "call" | "bet" | "raise" | null;
   onAct: (a: ActionInput) => void;
   onShortcut: (mode: "fold" | "call") => void;
   onUndo: () => void;
@@ -80,10 +81,11 @@ export function ActionDock({
   const hero = game.config.heroSeat;
   const heroIn = !game.players[hero].folded && !game.players[hero].out;
 
-  // Keyboard: F fold · C check/call · 1-5 presets · R custom · Z undo · Space next.
+  // Keyboard (laptop): F fold · C check/call · 1-5 sizes · R other amount · Z undo · Enter next.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
       const k = e.key.toLowerCase();
       if (k === "z" && canUndo) return onUndo();
       if (game.phase === "betting" && legal) {
@@ -92,12 +94,10 @@ export function ActionDock({
         else if (k === "r") onCustomAmount();
         else if (/^[1-9]$/.test(k) && presets[+k - 1])
           onAct({ type: legal.isBet ? "bet" : "raise", to: presets[+k - 1].to });
-      } else if (game.phase === "deal" && (k === "enter" || k === " ")) {
+      } else if ((k === "enter" || k === " ") && (game.phase === "deal" || game.phase === "complete")) {
         e.preventDefault();
-        onDeal();
-      } else if (game.phase === "complete" && (k === "enter" || k === " ")) {
-        e.preventDefault();
-        onNextHand();
+        if (game.phase === "deal") onDeal();
+        else onNextHand();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -108,8 +108,7 @@ export function ActionDock({
     <button
       onClick={onUndo}
       disabled={!canUndo}
-      className="press flex h-11 items-center justify-center gap-1.5 rounded-[8px] border border-rule bg-ink-1 px-3 text-[12px] text-text-2"
-      aria-label="Undo last action"
+      className="press flex h-11 items-center justify-center gap-1.5 rounded-[8px] border border-rule bg-ink-1 px-3 text-[13px] text-text-2"
     >
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
         <path d="M5 3 2 6l3 3M2.5 6H10a4 4 0 0 1 0 8H7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -122,79 +121,80 @@ export function ActionDock({
   if (game.phase === "betting" && legal) {
     const p = game.players[legal.seat];
     const isHero = legal.seat === hero;
+    const tip = isHero ? suggestion : null;
+    const tipRaise = tip === "bet" || tip === "raise";
+    const tipCall = tip === "call" || tip === "check";
     return (
       <Dock>
-        <div className="mb-2.5 flex items-end justify-between">
-          <div>
-            <div className="cap">To act</div>
-            <div className="mt-0.5 flex items-baseline gap-2">
-              <span className={`text-[17px] font-semibold ${isHero ? "text-brass" : "text-text"}`}>
-                {isHero ? "You" : seatName(legal.seat)}
-              </span>
-              <span className="text-[12px] font-medium tracking-[0.08em] text-text-3">{pos[legal.seat]}</span>
-              <span className="num text-[12px] text-text-3">· {p.stack} behind</span>
+        <div className="mb-2.5 flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <div className={`text-[18px] font-semibold leading-tight ${isHero ? "text-brass" : "text-text"}`}>
+              {isHero ? "Your turn" : `What did ${seatLabel(legal.seat, hero)} do?`}
+            </div>
+            <div className="mt-0.5 truncate text-[12px] text-text-3">
+              {[positionPlain(pos[legal.seat]), `${p.stack} chips left`].filter(Boolean).join(" · ")}
             </div>
           </div>
-          <div className="text-right">
-            <div className="cap">{legal.toCall > 0 ? "To call" : "Street"}</div>
-            <div className="num mt-0.5 text-[17px] text-text">
-              {legal.toCall > 0 ? legal.toCall : game.street.toUpperCase()}
-            </div>
+          <div className="shrink-0 text-right">
+            <div className="text-[11px] text-text-3">{legal.toCall > 0 ? "Costs to stay in" : "No bet yet"}</div>
+            <div className="num text-[18px] leading-tight text-text">{legal.toCall > 0 ? legal.toCall : "0"}</div>
           </div>
         </div>
 
         {presets.length > 0 && (
-          <div className="mb-2 flex gap-1.5">
-            {presets.map((pr, i) => (
+          <div className={`mb-2 rounded-[10px] ${tipRaise ? "ring-1 ring-brass ring-offset-2 ring-offset-ink-0" : ""}`}>
+            <div className="mb-1 flex items-center justify-between text-[11px] text-text-3">
+              <span>{legal.isBet ? "Or bet" : "Or raise to"}</span>
+              {tipRaise && <SuggestedTag />}
+            </div>
+            <div className="flex gap-1.5">
+              {presets.map((pr, i) => (
+                <button
+                  key={pr.word}
+                  onClick={() => onAct({ type: legal.isBet ? "bet" : "raise", to: pr.to })}
+                  className={`press flex h-[48px] min-w-0 flex-1 flex-col items-center justify-center rounded-[8px] border ${
+                    pr.allIn ? "border-brass/50 bg-brass-dim" : "border-rule bg-ink-2"
+                  }`}
+                  aria-label={`${legal.isBet ? "Bet" : "Raise to"} ${pr.to}`}
+                  title={`Key ${i + 1}`}
+                >
+                  <span className="num text-[15px] leading-tight text-text">{pr.to}</span>
+                  <span className={`text-[10px] ${pr.allIn ? "text-brass" : "text-text-3"}`}>{pr.word}</span>
+                </button>
+              ))}
               <button
-                key={pr.label}
-                onClick={() => onAct({ type: legal.isBet ? "bet" : "raise", to: pr.to })}
-                className={`press flex h-[46px] min-w-0 flex-1 flex-col items-center justify-center rounded-[8px] border ${
-                  pr.allIn ? "border-brass/50 bg-brass-dim" : "border-rule bg-ink-2"
-                }`}
-                aria-label={`${legal.isBet ? "Bet" : "Raise to"} ${pr.to}`}
-                title={`Key ${i + 1}`}
+                onClick={onCustomAmount}
+                className="press flex h-[48px] w-[52px] shrink-0 flex-col items-center justify-center rounded-[8px] border border-rule bg-ink-2"
+                title="Key R"
               >
-                <span className={`text-[10px] font-semibold tracking-[0.08em] ${pr.allIn ? "text-brass" : "text-text-3"}`}>
-                  {pr.label.toUpperCase()}
-                </span>
-                <span className="num text-[14px] leading-tight text-text">{pr.to}</span>
+                <span className="text-[15px] leading-tight text-text-2">#</span>
+                <span className="text-[10px] text-text-3">Other</span>
               </button>
-            ))}
-            <button
-              onClick={onCustomAmount}
-              className="press flex h-[46px] w-11 shrink-0 flex-col items-center justify-center rounded-[8px] border border-rule bg-ink-2 text-text-2"
-              aria-label="Custom amount"
-              title="Key R"
-            >
-              <span className="text-[10px] font-semibold tracking-[0.08em] text-text-3">SIZE</span>
-              <span className="text-[14px] leading-tight">#</span>
-            </button>
+            </div>
           </div>
         )}
 
-        <div className="grid grid-cols-[1fr_1.6fr] gap-1.5">
-          <button
+        <div className="grid grid-cols-[1fr_1.5fr] gap-1.5">
+          <BigButton
             onClick={() => onAct({ type: "fold" })}
-            className="press h-[56px] rounded-[9px] border border-neg/40 bg-neg-dim text-[15px] font-semibold tracking-[0.1em] text-neg"
-            title="Key F"
-          >
-            FOLD
-          </button>
-          <button
+            tone="neg"
+            title="Fold"
+            sub="Give up the hand"
+            suggested={tip === "fold"}
+          />
+          <BigButton
             onClick={() => onAct({ type: legal.canCheck ? "check" : "call" })}
-            className="press flex h-[56px] items-center justify-center gap-2 rounded-[9px] border border-pos/40 bg-pos-dim text-[15px] font-semibold tracking-[0.1em] text-pos"
-            title="Key C"
-          >
-            {legal.canCheck ? (
-              "CHECK"
-            ) : (
-              <>
-                {legal.toCall >= p.stack ? "CALL ALL-IN" : "CALL"}
-                <span className="num font-medium">{legal.toCall}</span>
-              </>
-            )}
-          </button>
+            tone="pos"
+            title={
+              legal.canCheck
+                ? "Check"
+                : legal.toCall >= p.stack
+                  ? `Call all-in ${legal.toCall}`
+                  : `Call ${legal.toCall}`
+            }
+            sub={legal.canCheck ? "Pass, no bet" : "Match the bet"}
+            suggested={tipCall}
+          />
         </div>
 
         <div className="mt-1.5 grid grid-cols-[auto_1fr_1fr] gap-1.5">
@@ -202,16 +202,16 @@ export function ActionDock({
           <button
             onClick={() => onShortcut("fold")}
             disabled={isHero}
-            className="press h-11 rounded-[8px] border border-rule bg-ink-1 text-[12px] text-text-2"
+            className="press h-11 rounded-[8px] border border-rule bg-ink-1 px-1 text-[12px] leading-tight text-text-2"
           >
-            {heroIn ? "Folds → you" : "All fold"}
+            {heroIn ? "All fold to me" : "Everyone folds"}
           </button>
           <button
             onClick={() => onShortcut("call")}
             disabled={isHero}
-            className="press h-11 rounded-[8px] border border-rule bg-ink-1 text-[12px] text-text-2"
+            className="press h-11 rounded-[8px] border border-rule bg-ink-1 px-1 text-[12px] leading-tight text-text-2"
           >
-            {heroIn ? "Calls → you" : "All call"}
+            {heroIn ? "All call to me" : "Everyone calls"}
           </button>
         </div>
       </Dock>
@@ -221,23 +221,19 @@ export function ActionDock({
   // ---------------------------------------------------------- deal next street
   if (game.phase === "deal") {
     const next = NEXT_STREET[game.street]!;
-    const count = STREET_CARDS[next];
+    const name = next[0].toUpperCase() + next.slice(1);
     return (
       <Dock>
         <div className="mb-3">
-          <div className="cap">Betting closed · {game.street}</div>
-          <div className="mt-0.5 text-[17px] font-semibold text-text">
-            Deal the {nextStreetLabel(game).toLowerCase()}
-            <span className="ml-2 text-[13px] font-normal text-text-3">
-              {count} card{count > 1 ? "s" : ""}
-            </span>
-          </div>
+          <div className="text-[12px] text-text-3">Betting round finished</div>
+          <div className="mt-0.5 text-[18px] font-semibold text-text">Now add the {next}</div>
+          <div className="text-[12px] text-text-3">{STREET_CARDS_PLAIN[next]}</div>
         </div>
         <button
           onClick={onDeal}
-          className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[9px] bg-brass text-[14px] font-semibold tracking-[0.12em] text-ink-0"
+          className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[10px] bg-brass text-[15px] font-semibold text-ink-0"
         >
-          <CameraIcon /> SCAN OR PICK {nextStreetLabel(game).toUpperCase()}
+          <CameraIcon /> Scan or pick the {name.toLowerCase()}
         </button>
         <div className="mt-1.5 grid grid-cols-[auto_1fr] gap-1.5">
           {undoBtn}
@@ -245,7 +241,7 @@ export function ActionDock({
             onClick={onSkipDeal}
             className="press h-11 rounded-[8px] border border-rule bg-ink-1 text-[12px] text-text-2"
           >
-            Skip cards, keep tracking
+            Skip, I didn&apos;t see the cards
           </button>
         </div>
       </Dock>
@@ -266,18 +262,18 @@ export function ActionDock({
   return (
     <Dock>
       <div className="mb-3">
-        <div className="cap">Hand #{game.handNo} complete</div>
-        <div className="num mt-1 text-[17px] text-text">{game.result}</div>
+        <div className="text-[12px] text-text-3">Hand {game.handNo} is over</div>
+        <div className="num mt-0.5 text-[18px] text-text">{game.result}</div>
       </div>
       <button
         onClick={onNextHand}
-        className="press h-[56px] w-full rounded-[9px] bg-brass text-[14px] font-semibold tracking-[0.12em] text-ink-0"
+        className="press h-[56px] w-full rounded-[10px] bg-brass text-[15px] font-semibold text-ink-0"
       >
-        NEXT HAND
+        Start next hand
       </button>
       <div className="mt-1.5 grid grid-cols-[auto_1fr] gap-1.5">
         {undoBtn}
-        <div className="flex items-center justify-end text-[11px] text-text-3">Dealer button moves left</div>
+        <div className="flex items-center justify-end text-[11px] text-text-3">The dealer moves one seat left</div>
       </div>
     </Dock>
   );
@@ -287,6 +283,48 @@ function Dock({ children }: { children: React.ReactNode }) {
   return <div className="safe-bottom border-t border-rule bg-ink-0 px-4 pt-3">{children}</div>;
 }
 
+function SuggestedTag() {
+  return (
+    <span className="flex items-center gap-1 text-[10px] font-semibold tracking-[0.06em] text-brass">
+      <span className="h-1.5 w-1.5 rounded-full bg-brass" /> SUGGESTED
+    </span>
+  );
+}
+
+function BigButton({
+  onClick,
+  tone,
+  title,
+  sub,
+  suggested,
+}: {
+  onClick: () => void;
+  tone: "neg" | "pos";
+  title: string;
+  sub: string;
+  suggested: boolean;
+}) {
+  const colors =
+    tone === "neg" ? "border-neg/40 bg-neg-dim text-neg" : "border-pos/40 bg-pos-dim text-pos";
+  return (
+    <button
+      onClick={onClick}
+      className={`press relative flex h-[58px] flex-col items-center justify-center rounded-[10px] border ${colors} ${
+        suggested ? "ring-1 ring-brass ring-offset-2 ring-offset-ink-0" : ""
+      }`}
+      title={tone === "neg" ? "Key F" : "Key C"}
+    >
+      <span className="num text-[16px] font-semibold leading-tight">{title}</span>
+      <span className="text-[11px] opacity-75">{sub}</span>
+      {suggested && (
+        <span className="absolute -top-2 right-2 rounded-full bg-brass px-1.5 text-[9px] font-bold leading-[15px] tracking-[0.06em] text-ink-0">
+          SUGGESTED
+        </span>
+      )}
+    </button>
+  );
+}
+
 function Showdown({ game, onAward }: { game: Game; onAward: (pot: number, winners: number[]) => void }) {
   const [split, setSplit] = useState<number[]>([]);
   const [splitMode, setSplitMode] = useState(false);
@@ -294,7 +332,8 @@ function Showdown({ game, onAward }: { game: Game; onAward: (pot: number, winner
   if (idx < 0) return null;
   const pot = game.pots[idx];
   const hero = game.config.heroSeat;
-  const name = game.pots.length > 1 ? (idx === 0 ? "Main pot" : `Side pot ${idx}`) : "Pot";
+  const multi = game.pots.length > 1;
+  const name = multi ? (idx === 0 ? "the main pot" : `side pot ${idx}`) : "the pot";
 
   const tap = (seat: number) => {
     if (!splitMode) return onAward(idx, [seat]);
@@ -303,36 +342,37 @@ function Showdown({ game, onAward }: { game: Game; onAward: (pot: number, winner
 
   return (
     <div>
-      <div className="mb-2.5 flex items-end justify-between">
+      <div className="mb-2.5 flex items-end justify-between gap-3">
         <div>
-          <div className="cap">Showdown · who won?</div>
-          <div className="mt-0.5 flex items-baseline gap-2">
-            <span className="text-[17px] font-semibold text-text">{name}</span>
-            <span className="num text-[17px] text-brass">{pot.amount}</span>
+          <div className="text-[12px] text-text-3">Cards are shown</div>
+          <div className="mt-0.5 text-[18px] font-semibold text-text">
+            Who won {name}? <span className="num text-brass">{pot.amount}</span>
           </div>
+          {multi && <div className="text-[11px] text-text-3">Only players who put in enough chips can win this one.</div>}
         </div>
         <button
           onClick={() => {
             setSplitMode((m) => !m);
             setSplit([]);
           }}
-          className={`press rounded-[6px] border px-2.5 py-1.5 text-[11px] font-semibold tracking-[0.08em] ${
-            splitMode ? "border-brass text-brass" : "border-rule text-text-3"
+          className={`press shrink-0 rounded-[7px] border px-2.5 py-1.5 text-[12px] ${
+            splitMode ? "border-brass text-brass" : "border-rule text-text-2"
           }`}
         >
-          SPLIT
+          It&apos;s a tie
         </button>
       </div>
+      {splitMode && <div className="mb-1.5 text-[12px] text-text-3">Tap everyone who tied, then split.</div>}
       <div className="grid grid-cols-3 gap-1.5">
         {pot.eligible.map((s) => (
           <button
             key={s}
             onClick={() => tap(s)}
-            className={`press h-[52px] rounded-[9px] border text-[14px] font-semibold ${
+            className={`press h-[52px] rounded-[10px] border text-[14px] font-medium ${
               split.includes(s) ? "border-brass bg-brass-dim text-brass" : "border-rule bg-ink-2 text-text"
             }`}
           >
-            {s === hero ? "YOU" : seatName(s)}
+            {seatLabel(s, hero)}
           </button>
         ))}
       </div>
@@ -344,9 +384,9 @@ function Showdown({ game, onAward }: { game: Game; onAward: (pot: number, winner
             setSplit([]);
             setSplitMode(false);
           }}
-          className="press mt-1.5 h-11 w-full rounded-[8px] bg-brass text-[13px] font-semibold tracking-[0.1em] text-ink-0"
+          className="press mt-1.5 h-11 w-full rounded-[8px] bg-brass text-[14px] font-semibold text-ink-0"
         >
-          SPLIT {split.length > 1 ? `${split.length} WAYS` : ""}
+          Split {split.length > 1 ? `${split.length} ways` : ""}
         </button>
       )}
     </div>

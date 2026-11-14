@@ -4,17 +4,19 @@ import type { Card } from "@/lib/poker/cards";
 import type { AnalyzeResponse } from "@/lib/useAnalysis";
 import { PlayingCard } from "./PlayingCard";
 
-const pct = (x: number | null | undefined, d = 0) => (x == null ? "—" : `${(x * 100).toFixed(d)}%`);
+export const pct = (x: number | null | undefined, d = 0) => (x == null ? "—" : `${(x * 100).toFixed(d)}%`);
 
-const ADVICE_TONE: Record<string, string> = {
+export const ADVICE_TONE: Record<string, string> = {
   fold: "border-neg/50 bg-neg-dim text-neg",
-  check: "border-rule-strong bg-ink-2 text-text-2",
+  check: "border-rule-strong bg-ink-2 text-text",
   call: "border-pos/50 bg-pos-dim text-pos",
   bet: "border-brass/60 bg-brass-dim text-brass",
   raise: "border-brass/60 bg-brass-dim text-brass",
 };
 
-/** Your cards plus the numbers that matter: equity, price, EV, outs, and a suggestion. */
+export const signed = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(Math.round(x))}`;
+
+/** Your cards, your chance to win, and what to do. Tap the numbers for the why. */
 export function HeroHud({
   hero,
   folded,
@@ -24,6 +26,7 @@ export function HeroHud({
   error,
   showAdvice,
   onCardsTap,
+  onExplain,
 }: {
   hero: Card[];
   folded: boolean;
@@ -33,60 +36,73 @@ export function HeroHud({
   error: string | null;
   showAdvice: boolean;
   onCardsTap: () => void;
+  onExplain: () => void;
 }) {
   const ready = hero.length === 2;
   return (
     <div className="flex items-stretch gap-3 border-y border-rule bg-ink-1 px-4 py-2.5">
-      <button onClick={onCardsTap} className="press flex shrink-0 gap-1 rounded-[6px]" aria-label="Set your cards">
-        <PlayingCard card={hero[0]} size="lg" dim={folded} placeholder="TAP" />
-        <PlayingCard card={hero[1]} size="lg" dim={folded} placeholder="TAP" />
+      <button onClick={onCardsTap} className="press flex shrink-0 gap-1 rounded-[6px]" aria-label="Enter your two cards">
+        <PlayingCard card={hero[0]} size="lg" dim={folded} placeholder="+" />
+        <PlayingCard card={hero[1]} size="lg" dim={folded} placeholder="+" />
       </button>
 
       {!ready ? (
         <button onClick={onCardsTap} className="flex flex-1 flex-col justify-center text-left">
-          <span className="cap">Your hand</span>
-          <span className="mt-1 text-[13px] text-text-2">Tap to enter or scan your two cards</span>
+          <span className="text-[14px] font-medium text-text">Add your 2 cards</span>
+          <span className="mt-0.5 text-[12px] leading-snug text-text-3">
+            Tap here to type or scan them. Then you&apos;ll see your chance to win.
+          </span>
         </button>
       ) : folded ? (
         <div className="flex flex-1 flex-col justify-center">
-          <span className="cap">Folded</span>
-          <span className="mt-1 text-[13px] text-text-3">Tracking the rest of the hand</span>
+          <span className="text-[14px] font-medium text-text-2">You folded</span>
+          <span className="mt-0.5 text-[12px] text-text-3">Keep recording so the next hand starts right.</span>
         </div>
       ) : (
-        <div className="flex min-w-0 flex-1 flex-col justify-between">
-          <div className="flex items-start justify-between gap-2">
+        <button onClick={onExplain} className="flex min-w-0 flex-1 flex-col justify-between text-left" aria-label="Explain these numbers">
+          <div className="flex w-full items-start justify-between gap-2">
             <div className="min-w-0">
-              <div className="flex items-baseline gap-1.5">
-                <span className={`num text-[26px] font-medium leading-none ${loading ? "text-text-2" : "text-text"}`}>
-                  {data ? pct(data.equity, 1) : "··"}
+              <div className="cap">Chance to win</div>
+              <div className="mt-0.5 flex items-baseline gap-1.5">
+                <span className={`num text-[26px] font-medium leading-none ${loading ? "text-text-3" : "text-text"}`}>
+                  {data ? pct(data.equity) : "··"}
                 </span>
-                <span className="cap whitespace-nowrap">eq · vs {opponents}</span>
-              </div>
-              <div className="mt-1 truncate text-[12px] text-text-2">
-                {error ? <span className="text-neg">{error}</span> : (data?.handName ?? "Calculating…")}
+                <span className="truncate text-[11px] text-text-3">
+                  vs {opponents} {opponents === 1 ? "player" : "players"}
+                </span>
               </div>
             </div>
             {data && showAdvice && (
-              <div
-                className={`shrink-0 rounded-[6px] border px-2 py-1 text-[11px] font-semibold tracking-[0.1em] ${
-                  ADVICE_TONE[data.advice.action]
-                }`}
-              >
-                {data.advice.label.toUpperCase()}
+              <div className="shrink-0 text-right">
+                <div className="cap">Suggest</div>
+                <div
+                  className={`mt-0.5 rounded-[6px] border px-2 py-0.5 text-[12px] font-semibold ${ADVICE_TONE[data.advice.action]}`}
+                >
+                  {data.advice.label}
+                </div>
               </div>
             )}
           </div>
-          <div className="mt-1.5 grid grid-cols-4 gap-1">
-            <Stat label="Need" value={pct(data?.potOdds)} />
+          <div className="mt-1 truncate text-[12px] text-text-2">
+            {error ? (
+              <span className="text-neg">Couldn&apos;t calculate: {error}</span>
+            ) : (
+              <>
+                {data?.handName ?? "Calculating…"}
+                {data && <span className="text-text-3"> · tap for why</span>}
+              </>
+            )}
+          </div>
+          <div className="mt-1 grid w-full grid-cols-3 gap-1">
+            <Stat label="Break-even" value={pct(data?.potOdds)} />
             <Stat
-              label="EV call"
-              value={data?.callEv == null ? "—" : `${data.callEv >= 0 ? "+" : ""}${Math.round(data.callEv)}`}
+              label="Calling earns"
+              value={data?.callEv == null ? "—" : signed(data.callEv)}
               tone={data?.callEv == null ? "" : data.callEv >= 0 ? "text-pos" : "text-neg"}
             />
-            <Stat label="Outs" value={data?.outs ? String(data.outs.total) : "—"} />
-            <Stat label="Hit" value={data?.outs ? pct(data.outs.nextCard) : "—"} />
+            <Stat label="Helpful cards" value={data?.outs ? String(data.outs.total) : "—"} />
           </div>
-        </div>
+        </button>
       )}
     </div>
   );
@@ -95,7 +111,7 @@ export function HeroHud({
 function Stat({ label, value, tone = "" }: { label: string; value: string; tone?: string }) {
   return (
     <div className="min-w-0">
-      <div className="cap !text-[9px]">{label}</div>
+      <div className="truncate text-[10px] text-text-3">{label}</div>
       <div className={`num truncate text-[13px] text-text ${tone}`}>{value}</div>
     </div>
   );

@@ -10,6 +10,16 @@ export interface AnalyzeInput {
   pot: number;
   toCall: number;
   heroStack: number;
+  /** This hand's actions, so the engine can narrow each opponent's likely hands. */
+  history?: { seat: number; street: string; type: string; to: number }[];
+  heroSeat?: number;
+}
+
+export interface SeatRead {
+  seat: number;
+  summary: string;
+  /** Share of all starting hands still plausible after their actions (0..1). */
+  rangeShare: number;
 }
 
 export interface OutsGroup {
@@ -21,6 +31,9 @@ export interface OutsGroup {
 export interface AnalyzeResponse {
   handName: string;
   equity: number;
+  /** Win chance vs random hands; set only when actions narrowed someone's range. */
+  equityVsRandom?: number | null;
+  reads?: SeatRead[];
   win: number;
   tie: number;
   iterations: number;
