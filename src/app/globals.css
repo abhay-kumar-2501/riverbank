@@ -1,26 +1,146 @@
 @import "tailwindcss";
 
+/*
+ * Design language: private-bank terminal.
+ * Graphite surfaces, hairline rules, tabular numerals, one brass accent.
+ * Color carries meaning only (to act, positive, negative), never decoration.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --ink-0: #07080a;        /* page */
+  --ink-1: #0d0f12;        /* raised surface */
+  --ink-2: #13161a;        /* control */
+  --ink-3: #1b1f25;        /* control hover / pressed */
+  --rule: #23282f;         /* hairline */
+  --rule-strong: #323943;
+  --text: #e9e7e2;         /* warm off-white */
+  --text-2: #a3a7ad;
+  --text-3: #6b7178;
+  --brass: #c9a961;        /* the accent: to-act, primary */
+  --brass-dim: rgba(201, 169, 97, 0.14);
+  --pos: #4fb38a;          /* call / profit */
+  --pos-dim: rgba(79, 179, 138, 0.14);
+  --neg: #d9614f;          /* fold / loss */
+  --neg-dim: rgba(217, 97, 79, 0.13);
+  --felt-a: #0f1613;
+  --felt-b: #0a0d0c;
+
+  /* Four-color deck, muted for dark UI */
+  --suit-s: #1d2126;
+  --suit-h: #b8352b;
+  --suit-d: #2c5ea8;
+  --suit-c: #2f7a52;
+  --card-face: #f2efe8;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-ink-0: var(--ink-0);
+  --color-ink-1: var(--ink-1);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-brass: var(--brass);
+  --color-brass-dim: var(--brass-dim);
+  --color-pos: var(--pos);
+  --color-pos-dim: var(--pos-dim);
+  --color-neg: var(--neg);
+  --color-neg-dim: var(--neg-dim);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-mono-face);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html,
+body {
+  background: var(--ink-0);
+  color: var(--text);
+  height: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-inter), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+/* Numbers always line up. */
+.num {
+  font-family: var(--font-mono-face), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Small-caps label used for every field caption. */
+.cap {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.hairline {
+  border: 1px solid var(--rule);
+}
+
+/* Pressable controls: instant visual feedback, no hover-only states. */
+.press {
+  transition: background-color 80ms ease, transform 80ms ease, border-color 80ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+  background-color: var(--ink-3);
+}
+.press:disabled {
+  opacity: 0.35;
+}
+
+.felt {
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(201, 169, 97, 0.05), transparent 60%),
+    radial-gradient(ellipse at center, var(--felt-a), var(--felt-b) 75%);
+  box-shadow:
+    inset 0 0 0 1px rgba(201, 169, 97, 0.22),
+    inset 0 0 0 7px var(--ink-0),
+    inset 0 0 0 8px var(--rule),
+    inset 0 30px 80px rgba(0, 0, 0, 0.55);
+}
+
+@keyframes to-act-pulse {
+  0%, 100% { box-shadow: 0 0 0 1px var(--brass), 0 0 0 0 rgba(201, 169, 97, 0.35); }
+  50% { box-shadow: 0 0 0 1px var(--brass), 0 0 0 5px rgba(201, 169, 97, 0); }
+}
+.to-act {
+  animation: to-act-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.sheet-up {
+  animation: sheet-up 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.fade-in {
+  animation: fade-in 140ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .to-act, .sheet-up, .fade-in { animation: none; }
+  .to-act { box-shadow: 0 0 0 1px var(--brass), 0 0 0 4px rgba(201, 169, 97, 0.25); }
+}
+
+.safe-bottom {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
