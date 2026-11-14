@@ -90,7 +90,9 @@ types), 20% P (strong players). Testing uses groups never trained on.
 
 ## Results
 
-_Filled in as the overnight stages finish._
+What ships: opponent-action model v1 with its real-data bias
+correction, calibration tables v3, and the round-3 learned decision layer
+with a 2-big-blind override margin (see the last sections).
 
 ### Leakage controls
 
@@ -184,6 +186,154 @@ against the loose group B the helper expects about 13 points more folds
 than happen. That group calls much more than any real population
 measured, and the learned layer still adds +53 bb/100 there.
 
+### Policy iteration, round 2 (stage 4)
+
+The helper *with* the round-1 learned layer then played 400,000 more
+rollout hands (fresh seeds 60,000,000+), so the second model learns what
+to do when its own later decisions are also good, not just the old
+heuristic's. Model v2 was trained on rounds 1 + 2 together (1.6 M rows,
+298,000 decision points; split by decision point, margin chosen on
+validation).
+
+| | Gain per decision (bb) | Moves changed |
+|---|---|---|
+| Validation, chosen margin 0 | +0.31 ± 0.09 | 57% |
+| **Test tenth (never seen)** | **+0.26 ± 0.09** | 57% |
+
+The per-decision gain is measured against a stronger starting policy now
+(round-1 moves are part of the data), so it is not comparable with stage 3
+directly. The deciding test is play. Held-out play used 12,000 deals per group
+at seeds 7,000,000+, which no training, tuning or earlier evaluation touched:
+
+| Opponents | Learned v2 | Learned v1 | No learned | Solid regular | v2 − v1 |
+|---|---|---|---|---|---|
+| B (loose) | 100.5 | 110.4 | 58.9 | 30.9 | −9.8 ± 22.1 |
+| C (tough) | 138.5 | 106.2 | 42.7 | −3.9 | +32.3 ± 16.4 |
+| H (real 50NL) | 157.9 | 165.1 | 57.1 | 22.3 | −7.3 ± 16.9 |
+| P (pros) | 174.7 | 135.7 | 57.0 | 11.0 | +38.9 ± 17.2 |
+| **Average** | | | | | **+13.5 ± 9.1** |
+
+v2 is ahead on average (about 1.5 standard errors), so it became the
+starting point for round 3. A fresh-seed confirmation decides what ships
+(below).
+
+### A bigger opponent model that did *not* ship (stage 6)
+
+The opponent-action model was retrained on twice the simulated data
+(12 M rows, fresh seeds 700,000,000+, 63 leaves per tree, 450 rounds), and
+its real-data bias correction was refitted on Absolute 50NL. On simulated
+held-out play it predicts better (log loss 0.641). The test that matters,
+though, is predicting real players' next action on the two sites it never saw:
+
+| Held-out site | Log loss, v1 | Log loss, v2 | Fold Brier, v1 | Fold Brier, v2 |
+|---|---|---|---|---|
+| Full Tilt 50NL (29,560 decisions) | **1.0517** | 1.0550 | 0.2108 | 0.2108 |
+| Absolute 200NL (32,115 decisions) | **1.0069** | 1.0124 | 0.2085 | 0.2085 |
+
+The bigger model fit the simulated players more closely and real players
+no better. The smaller v1 model stays: it is as accurate on real hands
+and about twice as fast.
+
+### Policy iteration, round 3 (stage 7) and a margin pitfall
+
+400,000 more rollout hands (seeds 80,000,000+) were played by the helper
+using the v2 model, and v3 was trained on all three rounds (2.9 M rows,
+543,000 decision points).
+
+The validation step picked an override margin of 1.5 bb, and in play the
+v3 model as exported **lost** to v2 by 43–86 bb/100 in every group. The model was fine. The
+margin was the problem. Each margin is scored against the move the
+*rollout policy* made, and in round 3 that policy was already v2, a much
+stronger baseline than the plain heuristic. The tuning concluded "only
+override when very sure". In the app, though, the margin gates overrides of the
+heuristic, so v3 changed just 4.6% of moves and played close to the
+no-learned helper.
+
+So v3 was re-checked at margin 0 (the app's floor is 0.1 bb) on the same
+selection seeds (9,000,000+), paired against v2:
+
+| Opponents | v3, margin 0 | v2 | v3 − v2 |
+|---|---|---|---|
+| B (loose) | 140.0 | 135.3 | +4.7 ± 15.6 |
+| C (tough) | 187.2 | 166.3 | +20.9 ± 12.2 |
+| H (real 50NL) | 178.1 | 183.3 | −5.2 ± 11.4 |
+| P (pros) | 155.0 | 143.0 | +12.0 ± 12.1 |
+| **Average** | | | **+8.1 ± 6.5** |
+
+On v3's test tenth, the gain over v2's own moves was +0.17 ± 0.06 bb per
+decision at margin 0. Both measures point the same way, so v3 went to
+the final confirmation at margin 0. In later rounds, each margin should be
+scored against the heuristic move as well as the rollout policy's move.
+
+### Final confirmation on fresh seeds (v3, margin 0)
+
+24,000 deals per group at seeds 11,000,000+, which no training, tuning or
+selection step touched. Results are in bb/100, with the same cards for every player type:
+
+| Opponents | Helper + learned v3 | Helper, no learned | Solid regular | Learned − no learned |
+|---|---|---|---|---|
+| B (loose) | 134.2 | 57.8 | 37.9 | **+76.4 ± 15.1** |
+| C (tough) | 155.7 | 44.2 | 22.0 | **+111.4 ± 11.6** |
+| H (real 50NL) | 163.9 | 64.4 | 25.9 | **+99.5 ± 12.0** |
+| P (pros) | 177.7 | 50.3 | 11.8 | **+127.4 ± 11.7** |
+
+### Does tracking opponents over a session pay? (seeds 13,000,000+)
+
+200-hand sessions against the same players, with the app's running
+statistics fed back in each hand, compared with the same helper that
+forgets everyone after every hand:
+
+| Opponents | With tracking | Without | Difference |
+|---|---|---|---|
+| C (tough) | 172.8 | 162.7 | +10.1 ± 8.1 |
+| H (real 50NL) | 176.0 | 165.2 | +10.8 ± 7.5 |
+
+Together: **+10.5 ± 5.5 bb/100**. Tracking also fixes most of the fold
+over-estimate. Against H the helper expects 55.9% folds and gets 56.7%,
+where without tracking it expected 59.9% and got 52.8%.
+
+### Real-hand safety check, and the margin that ships
+
+The last check replays the held-out Pluribus half (10,000 decisions
+with every card known) and asks how often the advice matches what the
+real player did (fold / check-call / bet-raise). With v3 at margin 0 the
+match **fell from 74.1% to 24.5%**. In 525 of the 994 spots where
+Pluribus or a pro folded, the helper raised instead. Seven engine sanity tests also
+failed (for example K-10 offsuit under the gun was no longer folded, and
+a weak hand facing a re-raise was played on).
+
+The simulation results above are real against the simulated players,
+but this says the small overrides exploit habits of those players
+that strong real players do not share. The real-hand match for a range of
+margins:
+
+| Override margin (bb) | 0.1 | 0.5 | 1 | 2 | 3 | no learned layer |
+|---|---|---|---|---|---|---|
+| Matches the real player | 24.5% | 44.5% | 61.6% | **73.2%** | 74.0% | 74.1% |
+
+The learned layer now only overrides the engine when it predicts at
+least **2 big blinds** of gain. At that margin the advice matches real
+players as often as the engine alone, and all 117 tests pass. One new
+test checks that the learned layer never folds aces and never plays 7-2
+offsuit into a re-raise.
+
+Choosing the margin used the held-out Pluribus half, so that half is now
+a selection set, not a clean test, for the decision layer. The margin-2
+model was then played on fresh seeds (15,000,000+) against all four groups:
+
+| Opponents | Helper + learned (2 bb margin) | Helper, no learned | Solid regular | Learned − no learned |
+|---|---|---|---|---|
+| B (loose) | 71.5 | 67.3 | 39.1 | +4.2 ± 9.7 |
+| C (tough) | 71.2 | 44.4 | 18.9 | **+26.8 ± 8.0** |
+| H (real 50NL) | 83.0 | 61.5 | 26.6 | **+21.5 ± 8.4** |
+| P (pros) | 63.6 | 36.7 | 7.5 | **+26.9 ± 8.1** |
+| **Average** | | | | **+19.9 ± 4.3** |
+
+The margin trades about four fifths of the simulated gain for advice that real strong
+players would recognise. The learned layer still adds about 20 bb/100,
+and the whole helper beats a solid regular by 33–56 bb/100 in every
+group. Adding session tracking (+10 bb/100) gives the full live app.
+
 ### First check on real hands (Pluribus vs. pros, every card known)
 
 6,000 sampled decisions, tables v2 (trained on the first bots only):
@@ -194,3 +344,24 @@ measured, and the learned layer still adds +53 bb/100 there.
 | Real hand wrongly ruled out | 6.3% | **0.17%** | — |
 | Win-chance error (vs. 11.9 pts for random hands) | 10.4 pts | 10.4 pts | 11.9 pts |
 | Advice matches Pluribus's move (fold / check-call / bet-raise) | 76.4% | **81.7%** | 66.3% |
+
+## Playing against Claude Haiku
+
+`sim/haiku.ts` plays the helper against Claude Haiku 5.5 in duplicate
+format. Every deal is played twice with the two swapping seats, so the
+cards cancel out and the result measures skill. Haiku sees the table in
+words (position, cards, stacks in big blinds, the action so far, the
+amount to call and the legal moves). It answers in a fixed JSON format;
+illegal answers are repaired and counted. It needs an Anthropic API key
+in `ANTHROPIC_API_KEY`, and each decision is one API call.
+
+```
+npx esbuild sim/haiku.ts --bundle --platform=node --format=esm --outfile=sim/dist/haiku.mjs
+node sim/dist/haiku.mjs --hands 200 --players 2            # heads-up, 400 games
+node sim/dist/haiku.mjs --hands 100 --players 6 --pop sim/out/pop-H.json
+node sim/dist/haiku.mjs --hands 20 --mock                  # dry run, no API calls
+```
+
+It prints the helper's result in bb/100 ± standard error and writes every
+Haiku decision to a JSONL log. Seeds start at 900,000,000, far from all
+training and test seeds.

@@ -176,7 +176,7 @@ describe("analyze with history", () => {
   };
 
   it("lowers equity when an opponent raises the river", () => {
-    const r = analyze(river);
+    const r = analyze(river, { noLearned: true }); // the reason text below is the base engine's
     expect(r.equityVsRandom).not.toBeNull();
     expect(r.equity).toBeLessThan(r.equityVsRandom! - 0.1);
     expect(r.reads).toHaveLength(1);

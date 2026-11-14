@@ -122,6 +122,7 @@ describe("real-data bias correction", () => {
     const read = { seat: 3, preflopTop: 1, excludeTop: 0, preflopLabel: "", streets: [], rows: [] };
     const board = ["Kh", "9d", "4c"];
     try {
+      setOutcomeBias(null); // start from no correction (the installed one may cover this situation)
       const plain = outcomeDistribution(read, board, situation)!;
       setOutcomeBias({ bias: { "1|1|1|hu": [0, 0, 0, 0, 0, Math.log(3), 0, 0, 0, 0, 0] } });
       const biased = outcomeDistribution(read, board, situation)!;

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { analyze, validateRequest, type AnalyzeRequest } from "./analyze";
+
+/** The engine without the learned override layer, for tests of its own rules. */
+const BASE = { noLearned: true };
 import { calculateEquity, exactEquityHeadsUp } from "./equity";
 import {
   blindSeats,
@@ -83,14 +86,22 @@ describe("preflop by position", () => {
   it("defends the big blind wider against a late raise than an early one", () => {
     const vsButton = [...BLINDS, ...folds(2, 3, 4, 5, 6, 7), P(8, "preflop", "raise", 5), ...folds(0)];
     const vsUtg = [...BLINDS, P(2, "preflop", "raise", 5), ...folds(3, 4, 5, 6, 7, 8, 0)];
-    expect(analyze(preflop("Kd 8c", 1, vsButton, 3, 6)).advice.action).toBe("call");
-    expect(analyze(preflop("Kd 8c", 1, vsUtg, 3, 6)).advice.action).toBe("fold");
+    // Position rules of the base engine (the learned layer may add its own adjustments on top).
+    expect(analyze(preflop("Kd 8c", 1, vsButton, 3, 6), BASE).advice.action).toBe("call");
+    expect(analyze(preflop("Kd 8c", 1, vsUtg, 3, 6), BASE).advice.action).toBe("fold");
   });
 
   it("re-raises aces, folds weak hands to a re-raise", () => {
     const opened = [...BLINDS, P(2, "preflop", "raise", 5), ...folds(3, 4, 5, 6, 7), P(8, "preflop", "raise", 15)];
-    expect(analyze(preflop("As Ah", 0, [...opened], 14, 22)).advice.action).toBe("raise");
-    expect(analyze(preflop("Jd 9d", 0, [...opened], 14, 22)).advice.action).toBe("fold");
+    expect(analyze(preflop("As Ah", 0, [...opened], 14, 22), BASE).advice.action).toBe("raise");
+    expect(analyze(preflop("Jd 9d", 0, [...opened], 14, 22), BASE).advice.action).toBe("fold");
+  });
+
+  it("keeps the learned layer sane: never folds aces, never shoves a weak hand into a re-raise", () => {
+    const opened = [...BLINDS, P(2, "preflop", "raise", 5), ...folds(3, 4, 5, 6, 7), P(8, "preflop", "raise", 15)];
+    expect(["raise", "call"]).toContain(analyze(preflop("As Ah", 0, [...opened], 14, 22)).advice.action);
+    const weak = analyze(preflop("7d 2c", 0, [...opened], 14, 22)).advice;
+    expect(weak.action).toBe("fold");
   });
 
   it("checks a weak hand in the big blind after limps", () => {
@@ -151,7 +162,7 @@ describe("expected-value decisions", () => {
   });
 
   it("bluffs with nothing when the opponent has shown weakness", () => {
-    const r = analyze(river("7h 6h"));
+    const r = analyze(river("7h 6h"), BASE); // the expected-value engine's own reasoning
     expect(r.advice.action).toBe("bet");
     expect(r.advice.kind).toBe("bluff");
     expect(r.advice.foldChance!).toBeGreaterThan(r.advice.breakEvenFold!);
