@@ -15,6 +15,9 @@ import { evaluate, mergeEval, type EvalResult, type HeroMode } from "./evaluate"
 import { check } from "./check";
 import { loadFolder, realStats } from "./realstats";
 import { evaluateReal, mergeRealEval, type RealEval } from "./realeval";
+import { learnFrequencies, mergeScores, scoreActions, type ActionScore } from "./realactions";
+import { collectBiasData, fitBias, mergeBiasData, type BiasData } from "./fitbias";
+import { setOutcomeBias } from "../src/lib/poker/model";
 import { simStats } from "./simstats";
 import { statDistance, type PopStats } from "./stats";
 import { TRAITS, type Population as PopType } from "./bots";
@@ -33,6 +36,16 @@ type Task =
   | { kind: "collect"; seed: number; count: number; pop: PopName }
   | { kind: "actions"; seed: number; count: number; pop: PopName }
   | { kind: "simstats"; seed: number; count: number; population: PopType }
+  | { kind: "biasdata"; dir: string; from: number; count: number; cal: string | null; actionModel: string | null }
+  | {
+      kind: "realactions";
+      dir: string;
+      from: number;
+      count: number;
+      freq: string;
+      cal: string | null;
+      actionModel: string | null;
+    }
   | {
       kind: "realeval";
       dir: string;
@@ -64,6 +77,7 @@ type Task =
       alt: Partial<StrategyParams> | null;
       actionModel?: string | null;
       decisionModel?: string | null;
+      decisionModel2?: string | null;
     };
 
 const POPS: Record<string, Population> = { A: POP_A, B: POP_B, C: POP_C };
@@ -88,13 +102,28 @@ function loadCalibration(path: string | null): Calibration | null {
 }
 
 function loadJson<T>(path: string | null | undefined): T | null {
-  return path ? (JSON.parse(readFileSync(path, "utf8")) as T) : null;
+  return path && path !== "none" ? (JSON.parse(readFileSync(path, "utf8")) as T) : null;
 }
 
-function runTask(task: Task): Counts | EvalResult | ActionData | RolloutData | PopStats | RealEval {
+function runTask(task: Task): Counts | EvalResult | ActionData | RolloutData | PopStats | RealEval | ActionScore | BiasData {
+  // Every task may carry the real-data bias correction for the action model.
+  setOutcomeBias(loadJson((task as { bias?: string | null }).bias));
   if (task.kind === "collect") return collect(task.seed, task.count, getPop(task.pop));
   if (task.kind === "actions") return collectActions(task.seed, task.count, getPop(task.pop));
   if (task.kind === "simstats") return simStats(task.seed, task.count, task.population);
+  if (task.kind === "biasdata") {
+    setCalibration(loadCalibration(task.cal));
+    setActionModel(loadJson(task.actionModel));
+    setOutcomeBias(null);
+    const hands = loadFolder(task.dir, task.from + task.count).slice(task.from);
+    return collectBiasData(hands, task.from + 11);
+  }
+  if (task.kind === "realactions") {
+    setCalibration(loadCalibration(task.cal));
+    setActionModel(loadJson(task.actionModel));
+    const hands = loadFolder(task.dir, task.from + task.count).slice(task.from);
+    return scoreActions(hands, JSON.parse(readFileSync(task.freq, "utf8")), task.from + 3);
+  }
   if (task.kind === "realeval") {
     setCalibration(loadCalibration(task.cal));
     setActionModel(loadJson(task.actionModel));
@@ -106,7 +135,10 @@ function runTask(task: Task): Counts | EvalResult | ActionData | RolloutData | P
   setActionModel(loadJson(task.actionModel));
   setDecisionModel(loadJson(task.decisionModel));
   if (task.kind === "rollouts") return collectRollouts(task.seed, task.count, getPop(task.pop), task.stateOffset);
-  return evaluate(task.seed, task.count, getPop(task.pop), task.modes, task.base, task.alt);
+  return evaluate(task.seed, task.count, getPop(task.pop), task.modes, task.base, task.alt, {
+    dm: loadJson(task.decisionModel),
+    dm2: loadJson(task.decisionModel2),
+  });
 }
 
 if (!isMainThread) {
@@ -179,11 +211,12 @@ async function main() {
     const base = a.base ? (JSON.parse(a.base) as Partial<StrategyParams>) : null;
     const actionModel = a.am && a.am !== "none" ? a.am : null;
     const decisionModel = a.dm && a.dm !== "none" ? a.dm : null;
+    const decisionModel2 = a.dm2 && a.dm2 !== "none" ? a.dm2 : null;
     const alt = a.alt ? (JSON.parse(a.alt) as Partial<StrategyParams>) : null;
     const tasks: Task[] = [];
     const evalChunk = Number(a.chunk ?? 2000);
     for (let s = 0; s < hands; s += evalChunk)
-      tasks.push({ kind: "eval", seed: seed + s, count: Math.min(evalChunk, hands - s), pop, modes, cal, base, alt, actionModel, decisionModel });
+      tasks.push({ kind: "eval", seed: seed + s, count: Math.min(evalChunk, hands - s), pop, modes, cal, base, alt, actionModel, decisionModel, decisionModel2, bias: a.bias ?? null } as Task);
     let total: EvalResult | null = null;
     await parallel<EvalResult>(tasks, (r, done) => {
       total = total ? mergeEval(total, r) : r;
@@ -222,7 +255,8 @@ async function main() {
         actionModel: a.am && a.am !== "none" ? a.am : null,
         decisionModel: a.dm && a.dm !== "none" ? a.dm : null,
         stateOffset: s * 2,
-      });
+        bias: a.bias ?? null,
+      } as Task);
     mkdirSync(dirname(a.out), { recursive: true });
     for (const ext of ["x.f32", "y.f32", "net.f32", "state.i32", "def.u8"]) writeFileSync(`${a.out}.${ext}`, "");
     let rows = 0;
@@ -312,21 +346,67 @@ async function main() {
       w.once("error", reject);
     });
     console.log(JSON.stringify(r));
+  } else if (a._ === "fitbias") {
+    const total = Number(a.hands ?? 60000);
+    const per = Number(a.chunk ?? 4000);
+    const tasks: Task[] = [];
+    for (let f = 0; f < total; f += per)
+      tasks.push({ kind: "biasdata", dir: a.dir, from: f, count: Math.min(per, total - f), cal: a.cal ?? null, actionModel: a.am });
+    const parts: BiasData[] = [];
+    await parallel<BiasData>(tasks, (r, done) => {
+      parts.push(r);
+      if (done % 5 === 0 || done === tasks.length) log(`bias data: ${parts.reduce((x, p) => x + p.n, 0).toLocaleString()} decisions (${done}/${tasks.length})`);
+    });
+    const data = mergeBiasData(parts);
+    const { bias, report } = fitBias(data);
+    save(a.out, { bias, report, meta: { decisions: data.n, source: a.dir, created: new Date().toISOString() } });
+    const keys = Object.keys(report);
+    const wb = keys.reduce((x, k) => x + report[k]!.before * report[k]!.n, 0) / keys.reduce((x, k) => x + report[k]!.n, 0);
+    const wa = keys.reduce((x, k) => x + report[k]!.after * report[k]!.n, 0) / keys.reduce((x, k) => x + report[k]!.n, 0);
+    log(`fitted ${keys.length} situation keys on ${data.n.toLocaleString()} real decisions; training log loss ${wb.toFixed(4)} → ${wa.toFixed(4)} → ${a.out}`);
+  } else if (a._ === "freqtable") {
+    // Outcome frequencies by situation, learned from real training hands (no hole cards).
+    const hands = loadFolder(a.dir, Number(a.limit ?? 150000));
+    save(a.out, learnFrequencies(hands));
+    log(`frequency table from ${hands.length.toLocaleString()} hands → ${a.out}`);
+  } else if (a._ === "realactions") {
+    const total = Number(a.hands ?? 40000);
+    const per = Number(a.chunk ?? 4000);
+    const tasks: Task[] = [];
+    for (let f = 0; f < total; f += per)
+      tasks.push({ kind: "realactions", dir: a.dir, from: f, count: Math.min(per, total - f), freq: a.freq, cal: a.cal ?? null, actionModel: a.am && a.am !== "none" ? a.am : null, bias: a.bias ?? null } as Task);
+    let tot: ActionScore | null = null;
+    await parallel<ActionScore>(tasks, (r) => {
+      tot = tot ? mergeScores(tot, r) : r;
+    });
+    const t = tot!;
+    const out = {
+      decisions: t.n,
+      logLoss: { model: t.model / t.n, tables: t.table / t.n, realFrequencies: t.freq / t.n, uniform: t.uniform / t.n },
+      foldDecisions: t.foldN,
+      foldBrier: { model: t.foldBrierModel / t.foldN, tables: t.foldBrierTable / t.foldN, realFrequencies: t.foldBrierFreq / t.foldN },
+      foldCalibration: t.foldCalib.filter((b) => b[2] > 30).map((b) => `${Math.round((b[0] / b[2]) * 100)}→${Math.round((b[1] / b[2]) * 100)}`).join(" "),
+    };
+    console.log(JSON.stringify(out));
+    if (a.out) save(a.out, out);
   } else if (a._ === "realeval") {
     const total = Number(a.hands ?? 10000);
     const per = Number(a.chunk ?? 500);
+    // --skip: start after the first N hands (the Pluribus training half is never evaluated on).
+    const skip = Number(a.skip ?? 0);
     const tasks: Task[] = [];
     for (let f = 0; f < total; f += per)
       tasks.push({
         kind: "realeval",
         dir: a.dir,
-        from: f,
+        from: skip + f,
         count: Math.min(per, total - f),
         perHand: Number(a.perhand ?? 2),
         cal: a.cal && a.cal !== "none" ? a.cal : null,
         actionModel: a.am && a.am !== "none" ? a.am : null,
         decisionModel: a.dm && a.dm !== "none" ? a.dm : null,
-      });
+        bias: a.bias ?? null,
+      } as Task);
     let tot: RealEval | null = null;
     await parallel<RealEval>(tasks, (r, done) => {
       tot = tot ? mergeRealEval(tot, r) : r;
@@ -350,7 +430,7 @@ async function main() {
     );
     if (a.out) save(a.out, t);
   } else if (a._ === "realstats") {
-    const { hands, stats } = realStats(a.dir, a.limit ? Number(a.limit) : undefined);
+    const { hands, stats } = realStats(a.dir, a.limit ? Number(a.limit) : undefined, Number(a.skip ?? 0));
     const shown = hands.filter((h) => Object.keys(h.holes).length > 0).length;
     log(`${hands.length.toLocaleString()} hands parsed (${shown.toLocaleString()} with some hole cards shown)`);
     console.log(JSON.stringify(stats));

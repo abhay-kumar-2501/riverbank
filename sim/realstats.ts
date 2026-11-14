@@ -18,7 +18,9 @@ export function loadFolder(dir: string, limit = Infinity): RealHand[] {
   return out.slice(0, limit);
 }
 
-export function realStats(dir: string, limit?: number) {
-  const hands = loadFolder(dir, limit);
+/** Statistics of hands [skip, skip + limit) of a folder (sorted file order). */
+export function realStats(dir: string, limit?: number, skip = 0) {
+  const all = loadFolder(dir, limit !== undefined ? skip + limit : undefined);
+  const hands = all.slice(skip);
   return { hands, stats: computeStats(hands) };
 }

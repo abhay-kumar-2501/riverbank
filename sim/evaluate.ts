@@ -3,6 +3,8 @@ import { intToCard } from "../src/lib/poker/cards";
 import { calculateEquity } from "../src/lib/poker/equity";
 import { evaluateInts } from "../src/lib/poker/evaluator";
 import { setStrategy, type StrategyParams } from "../src/lib/poker/decide";
+import { setDecisionModel } from "../src/lib/poker/learned";
+import type { GbdtJson } from "../src/lib/poker/gbdt";
 import { comboWeight } from "../src/lib/poker/ranges";
 import { BotPolicy, TAG_PERSONA, type Population } from "./bots";
 import { playHand, type DecisionView, type Move, type Policy } from "./engine";
@@ -17,7 +19,7 @@ import { BB, makeTable, SB, streams } from "./table";
  * from the strategies, not luck.
  */
 
-export type HeroMode = "app" | "alt" | "nolearn" | "basic" | "simple" | "tag";
+export type HeroMode = "app" | "app2" | "alt" | "nolearn" | "basic" | "simple" | "tag";
 
 export interface Accuracy {
   decisions: number;
@@ -287,6 +289,7 @@ export function evaluate(
   modes: HeroMode[],
   base: Partial<StrategyParams> | null = null,
   alt: Partial<StrategyParams> | null = null,
+  models: { dm: Partial<GbdtJson> | null; dm2: Partial<GbdtJson> | null } = { dm: null, dm2: null },
 ): EvalResult {
   const res: EvalResult = { hands: 0, modes, net: {}, netSq: {}, diff: {}, diffSq: {}, accuracy: emptyAccuracy() };
   for (const m of modes) {
@@ -304,8 +307,9 @@ export function evaluate(
       for (const s of spec.seats) policies[s] = new BotPolicy(spec.personas[s], rng.bot(s));
       let app: AppHero | null = null;
       setStrategy(mode === "alt" ? { ...(base ?? {}), ...(alt ?? {}) } : base);
-      if (mode === "app" || mode === "alt" || mode === "basic" || mode === "nolearn") {
-        app = new AppHero(mode === "alt" ? "app" : mode, mode === "app" ? res.accuracy : null, new Rng(spec.seed + 99));
+      setDecisionModel(mode === "app2" ? models.dm2 : models.dm);
+      if (mode === "app" || mode === "app2" || mode === "alt" || mode === "basic" || mode === "nolearn") {
+        app = new AppHero(mode === "alt" || mode === "app2" ? "app" : mode, mode === "app" ? res.accuracy : null, new Rng(spec.seed + 99));
         policies[spec.heroSeat] = app;
       } else if (mode === "simple") policies[spec.heroSeat] = new SimpleHero();
       else policies[spec.heroSeat] = new BotPolicy(TAG_PERSONA, new Rng(spec.seed + 5));

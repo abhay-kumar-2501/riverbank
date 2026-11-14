@@ -5,8 +5,8 @@ export PATH=~/miniconda3/envs/poker/bin:$PATH
 cd ~/Developer/poker-helper
 S=sim/dist/sim4.mjs
 while [ ! -f sim/out/pop-H.json ]; do sleep 15; done
-echo "== $(date +%H:%M) fit pros population P"
-node $S fitpop --real sim/out/stats-pluribus.json --from C --sessions 60 --gens 30 --out sim/out/pop-P.json | tail -2
+echo "== $(date +%H:%M) fit pros population P (Pluribus training half only)"
+node $S fitpop --real sim/out/stats-pluribus-train.json --from C --sessions 60 --gens 30 --out sim/out/pop-P.json | tail -2
 MIX="mix:sim/out/pop-H.json=0.5,A=0.3,sim/out/pop-P.json=0.2"
 echo "== $(date +%H:%M) preflop tables from the mix"
 node $S collect --pop "$MIX" --hands 4000000 --chunk 50000 --seed 1 --out sim/out/counts-M.json | tail -1

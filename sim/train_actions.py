@@ -21,8 +21,8 @@ def load(prefix, max_rows=None):
     x = np.fromfile(prefix + ".x.f32", dtype=np.float32).reshape(-1, meta["numFeatures"])
     y = np.fromfile(prefix + ".y.u8", dtype=np.uint8).astype(np.int32)
     if max_rows and len(y) > max_rows:
-        idx = np.random.default_rng(0).choice(len(y), max_rows, replace=False)
-        x, y = x[idx], y[idx]
+        # Keep whole sessions: take the first max_rows rows (sessions are contiguous).
+        x, y = x[:max_rows], y[:max_rows]
     return x, y, meta
 
 
@@ -77,8 +77,10 @@ def main():
     num_class = len(meta["outcomes"])
     print(f"train rows {len(y):,}, test rows {len(yt):,}, features {x.shape[1]}, classes {num_class}", flush=True)
 
-    rng = np.random.default_rng(1)
-    valid = rng.random(len(y)) < 0.05
+    # Validation = the last 5% of rows. Rows are written session by session,
+    # so this holds out whole sessions (no rows from the same session on both sides).
+    valid = np.zeros(len(y), dtype=bool)
+    valid[int(len(y) * 0.95):] = True
     params = {
         "objective": "multiclass",
         "num_class": num_class,

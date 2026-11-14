@@ -1,4 +1,5 @@
 import actionModelJson from "./actionModel.json";
+import outcomeBiasJson from "./outcomeBias.json";
 import { cardToInt, type Card } from "./cards";
 import {
   boardStrengths,
@@ -9,6 +10,7 @@ import {
   handStateIndex,
   NUM_FEATURES,
   OUTCOMES,
+  situationKey,
   type DecisionRow,
   type StyleStat,
 } from "./features";
@@ -47,6 +49,28 @@ export function setActionModel(json: Partial<GbdtJson> | null): void {
 
 const FOLD = OUTCOMES.indexOf("fold");
 
+/**
+ * Real-data bias correction (sim/fitbias): per situation key, a log-scale
+ * adjustment per outcome, fitted so the model's range-averaged predictions
+ * match what real players did. P'(o | hand) ∝ P(o | hand) · exp(b[o]).
+ */
+type Bias = Record<string, number[]>;
+let BIAS: Bias | null = null;
+let biasLoaded = false;
+export function getOutcomeBias(): Bias | null {
+  if (!biasLoaded) {
+    const j = outcomeBiasJson as { bias?: Bias };
+    BIAS = j.bias ?? null;
+    biasLoaded = true;
+  }
+  return BIAS;
+}
+export function setOutcomeBias(json: { bias?: Bias } | null): void {
+  BIAS = json?.bias ?? null;
+  biasLoaded = true;
+  tableCache.clear();
+}
+
 // Small caches: strengths per board, likelihood tables per decision.
 const strengthCache = new Map<string, Float32Array>();
 function strengthsFor(board: number[]): Float32Array {
@@ -76,8 +100,17 @@ function outcomeTable(m: Gbdt, situation: Float32Array, outcome: number): Float6
     full = new Float64Array(HAND_STATES * m.numClass);
     const x = new Float32Array(NUM_FEATURES);
     const p = new Float64Array(m.numClass);
+    const bias = getOutcomeBias()?.[situationKey(situation)];
     for (let s = 0; s < HAND_STATES; s++) {
       predictProba(m, featureVector(s, situation, x), p);
+      if (bias) {
+        let z = 0;
+        for (let c = 0; c < m.numClass; c++) {
+          p[c] = p[c]! * Math.exp(bias[c] ?? 0);
+          z += p[c]!;
+        }
+        for (let c = 0; c < m.numClass; c++) p[c] = p[c]! / z;
+      }
       full.set(p, s * m.numClass);
     }
     if (tableCache.size > 4000) tableCache.clear();
@@ -178,6 +211,61 @@ export function buildModelRange(read: ModelRead, board: Card[], dead: Card[]): W
     total,
     share: Math.min(1, total / (live * preflopWeightBound(read) * postMax)),
   };
+}
+
+/** Unbiased P(outcome | hand state) for all states and outcomes (for fitting the bias). */
+export function rawOutcomeTable(situation: Float32Array): Float64Array | null {
+  const m = getActionModel();
+  if (!m) return null;
+  const out = new Float64Array(HAND_STATES * m.numClass);
+  const x = new Float32Array(NUM_FEATURES);
+  const p = new Float64Array(m.numClass);
+  for (let s = 0; s < HAND_STATES; s++) {
+    predictProba(m, featureVector(s, situation, x), p);
+    out.set(p, s * m.numClass);
+  }
+  return out;
+}
+
+/** Range weight per hand state (for fitting the bias). */
+export function rangeStateMass(read: ModelRead, board: Card[]): Float64Array | null {
+  const range = buildModelRange(read, board, []);
+  if (!range) return null;
+  const states = statesFor(board.map(cardToInt));
+  const mass = new Float64Array(HAND_STATES);
+  for (let i = 0; i < range.cum.length; i++) {
+    const st = states[range.c1[i] * 52 + range.c2[i]];
+    if (st >= 0) mass[st] += i === 0 ? range.cum[0] : range.cum[i] - range.cum[i - 1];
+  }
+  const t = range.total;
+  for (let s = 0; s < HAND_STATES; s++) mass[s] /= t;
+  return mass;
+}
+
+/**
+ * The model's prediction of an opponent's next action, averaged over their
+ * estimated range: P(outcome) for each of the 11 outcomes. Used to validate
+ * the model on real hands (no hole cards needed).
+ */
+export function outcomeDistribution(read: ModelRead, board: Card[], situation: Float32Array): Float64Array | null {
+  const m = getActionModel();
+  if (!m) return null;
+  const range = buildModelRange(read, board, []);
+  if (!range) return null;
+  const boardI = board.map(cardToInt);
+  const states = statesFor(boardI);
+  const full = new Float64Array(m.numClass);
+  for (let k = 0; k < m.numClass; k++) {
+    const t = outcomeTable(m, situation, k);
+    let acc = 0;
+    for (let i = 0; i < range.cum.length; i++) {
+      const w = i === 0 ? range.cum[0] : range.cum[i] - range.cum[i - 1];
+      const st = states[range.c1[i] * 52 + range.c2[i]];
+      acc += w * (st >= 0 ? t[st] : 1 / m.numClass);
+    }
+    full[k] = acc / range.total;
+  }
+  return full;
 }
 
 /**

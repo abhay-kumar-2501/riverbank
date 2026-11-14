@@ -270,6 +270,16 @@ export function decisionRows(
   return rows;
 }
 
+/**
+ * Situation key for the real-data bias correction: street, facing a bet,
+ * price bucket when facing, and heads-up vs multiway.
+ */
+export function situationKey(situation: Float32Array): string {
+  const price = situation[2] ?? 0;
+  const pb = price < 0.22 ? 0 : price < 0.29 ? 1 : price < 0.35 ? 2 : 3;
+  return `${situation[0]}|${situation[1]}|${situation[1] ? pb : "-"}|${(situation[3] ?? 2) >= 3 ? "mw" : "hu"}`;
+}
+
 function bucket(f: number): number {
   return f < 0.4 ? 0 : f < 0.8 ? 1 : f < 1.25 ? 2 : 3;
 }

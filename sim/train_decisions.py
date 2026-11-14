@@ -18,7 +18,23 @@ sys.path.insert(0, __import__("os").path.dirname(__file__))
 from train_actions import export  # noqa: E402
 
 
-def load(prefix):
+def load(prefixes):
+    """One or more rollout sets (comma-separated prefixes); state ids are made unique per set."""
+    parts = [load_one(p) for p in prefixes.split(",")]
+    offset = 0
+    states = []
+    for part in parts:
+        st = part[3].astype(np.int64) + offset
+        offset = int(st.max()) + 1
+        states.append(st)
+    x = np.concatenate([p[0] for p in parts])
+    y = np.concatenate([p[1] for p in parts])
+    net = np.concatenate([p[2] for p in parts])
+    default = np.concatenate([p[4] for p in parts])
+    return x, y, net, np.concatenate(states), default, parts[0][5]
+
+
+def load_one(prefix):
     meta = json.load(open(prefix + ".meta.json"))
     nf = meta["numFeatures"]
     x = np.fromfile(prefix + ".x.f32", dtype=np.float32).reshape(-1, nf)

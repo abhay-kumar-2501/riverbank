@@ -23,7 +23,7 @@ for (const [name, alt] of Object.entries(variants)) {
   if (results[name]) continue;
   const file = `sim/out/tune-${process.env.TAG ?? ""}${name.replace(/[^a-z0-9]+/gi, "_")}.json`;
   execFileSync("node", [process.env.SIM ?? "sim/dist/sim.mjs", "eval", "--pop", process.env.POP ?? "A", "--hands", hands, "--chunk", "1000", "--seed", seed,
-    "--cal", cal, "--am", process.env.AM ?? "none", "--modes", "app,alt", "--base", base, "--alt", JSON.stringify(alt), "--out", file], { stdio: "ignore" });
+    "--cal", cal, "--am", process.env.AM ?? "none", "--bias", process.env.BIAS ?? "none", "--modes", "app,alt", "--base", base, "--alt", JSON.stringify(alt), "--out", file], { stdio: "ignore" });
   const r = JSON.parse(readFileSync(file, "utf8"));
   const n = r.hands;
   const mean = (r.diff.alt / n) * 100;
