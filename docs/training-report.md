@@ -359,9 +359,60 @@ The engine's own advice stands in those spots:
 | No oversized all-in bluffs | All-ins over 1.5× the pot with under a 50% chance of winning (bots fold too often) | (measured together with the rule above) |
 
 Neither change is statistically significant against the simulated players, and both
-rules remove plays that only pay against them. The guard is temporary: it
-comes out once a decision model that sees board texture beats the current
-model with the guard on (below).
+rules remove plays that only pay against them. The guard was meant as
+temporary, to come out once a decision model that sees board texture beats
+the current model with the guard on. The first such model did not (below),
+so the guard stays.
+
+### A decision model that sees board texture (v4, did *not* ship)
+
+The idea: give the learned layer the board's texture so it learns on its own
+not to slow-play on draw-heavy boards, then remove the wet-board guard.
+
+- **Inputs:** four new ones (board paired, most cards of one suit, how
+  connected the ranks are, top card), 30 in all.
+- **Training data:** 500,000 fresh rollout hands (seeds 2,000,000,000+)
+  played under the shipped policy. The margin is scored against the base
+  engine's move, the same way the app applies it.
+- **Training result:** test gain over the base move is +0.41 ± 0.10 bb per
+  decision at margin 0, and +0.23 ± 0.07 at margin 1 on validation. That is
+  similar to v3.
+
+Real held-out Pluribus half (10,000 decisions; how often the advice matches
+the real player's fold / passive / aggressive move):
+
+| Model | Match |
+|---|---|
+| Shipped: v3, margin 2, with guard | 73.2% |
+| v4, margin 0.5, no guard | 70.0% |
+| v4, margin 1, no guard (picked: smallest margin within 1 point) | 73.1% |
+| v4, margin 1.5, no guard | 73.6% |
+| v4, margin 2, no guard | 73.8% |
+| v4, margin 3, no guard | 74.0% |
+
+Same simulated deals (12,000 hands per population, fresh seeds 19,000,000+),
+v4 at margin 1 with no guard vs. the shipped v3 with the guard (bb/100):
+
+| Population | v4 − shipped | v4 − no learned layer |
+|---|---|---|
+| B | +0.2 ± 8.7 | +17.8 ± 10.0 |
+| C | −2.9 ± 6.9 | −0.3 ± 8.5 |
+| H | −1.0 ± 6.9 | +8.0 ± 7.8 |
+| P | −5.5 ± 7.7 | +10.7 ± 8.5 |
+| Average | −2.3 ± 3.8 | |
+
+v4 ties on real hands and is slightly behind in simulation (not
+significant). The rule was that v4 must beat the shipped model, so it did
+not ship. It also did not fix the problem by itself:
+
+- With the guard off, neither model slow-plays any of 96 strong-hand
+  wet-board spots (sets, two pair, overpairs on four draw-heavy boards).
+- On the set of fours on Q♦ 9♥ 4♥ 2♣, v4 rates calling at +16.1 against
+  raising at +17.9. v3 rates them +9.4 against +15.5. So v4 actually rates
+  calling there more highly than v3 does.
+
+The guard costs nothing measurable (+1.0 ± 1.9 bb/100), so it stays until a
+model wins outright.
 
 ## Playing against Claude Haiku
 

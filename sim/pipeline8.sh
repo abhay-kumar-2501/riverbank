@@ -38,11 +38,11 @@ done
 wait
 CHOSEN=$(python3 - <<'EOF'
 import json
-cur = json.load(open("sim/out/real-v3g.json"))["agreeAppPct"]
+cur = json.loads(open("sim/out/real-v3g.line").read())["agreeAppPct"]
 print(f"shipped v3 + guard: {cur:.1f}% match", file=open("/dev/stderr", "w"))
 pick = None
 for m in ("0.5", "1", "1.5", "2", "3"):
-    a = json.load(open(f"sim/out/real-v4m{m}.json"))["agreeAppPct"]
+    a = json.loads(open(f"sim/out/real-v4m{m}.line").read())["agreeAppPct"]
     print(f"v4 margin {m}: {a:.1f}% match", file=open("/dev/stderr", "w"))
     if pick is None and a >= cur - 1.0:
         pick = m
