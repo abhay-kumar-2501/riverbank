@@ -69,13 +69,13 @@ describe("reading opponents", () => {
 describe("postflop classes", () => {
   const board = ints("Kh 9d 4c");
   it.each([
-    ["Kd 9s", "strong"],
-    ["4h 4d", "strong"],
-    ["Ks 2c", "goodPair"],
-    ["Ac Ad", "goodPair"],
+    ["Kd 9s", "twoPair"],
+    ["4h 4d", "monster"],
+    ["Ks 2c", "topPair"],
+    ["Ac Ad", "topPair"],
     ["9h 2s", "weakPair"],
     ["Jh Ts", "air"], // only a Queen makes a straight: a gutshot isn't counted as a draw
-    ["Ah Qh", "air"],
+    ["Ah Qh", "highCard"], // ace above the board, no pair
   ])("%s on Kh9d4c is %s", (hole, cls) => {
     const [a, b] = ints(hole);
     expect(postflopClass(a, b, board)).toBe(cls);
@@ -89,7 +89,7 @@ describe("postflop classes", () => {
   it("ignores a straight draw the board makes on its own", () => {
     // Board 5-6-7-8: a 4 or 9 makes a straight for everyone.
     const [a, b] = ints("Ac Kd");
-    expect(postflopClass(a, b, ints("5c 6d 7h 8s"))).toBe("air");
+    expect(postflopClass(a, b, ints("5c 6d 7h 8s"))).toBe("highCard");
   });
 
   it("spots a flush draw", () => {

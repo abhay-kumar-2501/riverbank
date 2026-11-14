@@ -13,6 +13,8 @@ const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
     ignores: [
+      "sim/dist/**",
+      "sim/out/**",
       "node_modules/**",
       ".next/**",
       "out/**",

@@ -259,3 +259,44 @@ describe("validation of table fields", () => {
     expect(typeof validateRequest({ ...base, buttonSeat: 3, liveSeats: [1, 3], playerStats: [] })).toBe("object");
   });
 });
+
+describe("learned decision model", () => {
+  // A tiny hand-made regression model: big gain for the "large" move (action id 4), nothing otherwise.
+  const json = {
+    kind: "gbdt-regression",
+    numClass: 1,
+    features: [],
+    trees: [{ f: [24, -1, 24, -1, -1], t: [3.5, 0, 4.5, 0, 0], l: [1, -1, 3, -1, -1], r: [2, -1, 4, -1, -1], v: [0, 0, 0, 5, 0] }],
+  };
+  const flop: AnalyzeRequest = {
+    hero: h("Ah Kd"),
+    board: h("2c 7d 9s"),
+    opponents: 1,
+    pot: 13,
+    toCall: 0,
+    heroStack: 194,
+    heroSeat: 8,
+    history: [...BLINDS, ...folds(2, 3, 4, 5, 6, 7), P(8, "preflop", "raise", 5), ...folds(0), P(1, "preflop", "call", 5), P(1, "flop", "check", 0)],
+    ...NINE,
+  };
+
+  it("overrides the advice only when its predicted gain is clear, and explains it in a phrase", async () => {
+    const { setDecisionModel } = await import("./learned");
+    setDecisionModel(json);
+    try {
+      const r = analyze(flop);
+      expect(r.decision?.learned).toBe(true);
+      expect(r.decision!.moves[r.decision!.chosen].id).toBe(4);
+      expect(r.advice.action).toBe("bet");
+      expect(r.advice.reason).toMatch(/trained play · earns ~\d+ more$/);
+      expect(r.advice.reason.length).toBeLessThanOrEqual(64);
+      expect(analyze(flop, { noLearned: true }).decision?.learned ?? false).toBe(false);
+    } finally {
+      setDecisionModel(null);
+    }
+  });
+
+  it("leaves the advice alone without a model", () => {
+    expect(analyze(flop).decision?.learned ?? false).toBe(false);
+  });
+});

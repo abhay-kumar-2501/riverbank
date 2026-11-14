@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# simulator output
+/sim/dist/
+/sim/out/
+/sim/data/

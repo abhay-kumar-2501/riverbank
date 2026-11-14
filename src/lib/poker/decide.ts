@@ -2,7 +2,7 @@ import type { Card } from "./cards";
 import { cardToInt } from "./cards";
 import {
   blindSeats,
-  foldChance,
+  foldProbability,
   handPercentile,
   openRange,
   playersBehind,
@@ -46,6 +46,48 @@ export interface EvOption {
   /** Average chips won relative to folding now. */
   ev: number;
   foldChance?: number;
+}
+
+// ─────────────────────────── strategy settings ───────────────────────────
+
+/** Tunable strategy settings (tuned by simulation; see docs/training-report.md). */
+export interface StrategyParams {
+  /** A bet or raise must beat checking/calling by this share of the pot. */
+  evMargin: number;
+  /** Equity realization when acting last / first after the flop. */
+  realizeIP: number;
+  realizeOOP: number;
+  /** Bet sizes tried, as fractions of the pot. */
+  betSizes: number[];
+  /** Raise sizes tried: call plus this fraction of (pot + call). */
+  raiseSizes: number[];
+  /** Multiplies first-in raising ranges. */
+  openScale: number;
+  /** Multiplies calling ranges facing a raise. */
+  defendScale: number;
+  /** Multiplies re-raising ranges. */
+  threeBetScale: number;
+}
+
+export const DEFAULT_STRATEGY: StrategyParams = {
+  evMargin: 0.02,
+  realizeIP: 1.05,
+  realizeOOP: 0.9,
+  betSizes: [0.33, 0.66, 1],
+  raiseSizes: [0.75, 1.25],
+  openScale: 1,
+  defendScale: 1,
+  threeBetScale: 1,
+};
+
+let STRATEGY: StrategyParams = { ...DEFAULT_STRATEGY };
+
+export function setStrategy(p: Partial<StrategyParams> | null): void {
+  STRATEGY = { ...DEFAULT_STRATEGY, ...(p ?? {}) };
+}
+
+export function getStrategy(): StrategyParams {
+  return STRATEGY;
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -103,7 +145,7 @@ export function decidePreflop(p: PreflopInput): Advice {
 
   if (reading.preflopRaises === 0) {
     const behind = playersBehind(ctx, heroSeat);
-    const openTop = openRange(behind);
+    const openTop = Math.min(0.9, openRange(behind) * STRATEGY.openScale);
     const seat = `${behind} still to act`;
     if (reading.limpers > 0) {
       const callers = reading.limpers === 1 ? "1 caller" : `${reading.limpers} callers`;
@@ -124,8 +166,9 @@ export function decidePreflop(p: PreflopInput): Advice {
       : false;
 
   if (reading.preflopRaises === 1) {
-    const reraise = Math.max(0.03, raiserTop * 0.3);
-    const callTop = isBB ? Math.min(0.45, raiserTop * 0.9 + 0.08) : inPosition ? raiserTop * 0.6 : raiserTop * 0.4;
+    const reraise = Math.max(0.03, raiserTop * 0.3) * STRATEGY.threeBetScale;
+    const callTop =
+      (isBB ? Math.min(0.45, raiserTop * 0.9 + 0.08) : inPosition ? raiserTop * 0.6 : raiserTop * 0.4) * STRATEGY.defendScale;
     const theirs = `Raiser plays top ${top(raiserTop)} · ${yours}`;
     if (hand <= reraise) return raiseTo(currentBet * (inPosition ? 3 : 3.5), `${theirs} · re-raise`);
     if (hand <= callTop)
@@ -156,6 +199,10 @@ export interface PostflopInput {
   realization: number;
   /** Chance of winning against the given ranges (only hands that continue). */
   equityAgainst: (ranges: WeightedRange[]) => number;
+  /** Each opponent's role for the calibrated fold tables (see roleFor). */
+  roles?: string[];
+  /** Learned fold model: per-combo fold chance of opponent o if the hero adds `amount` chips. */
+  foldFor?: (o: number, amount: number) => ((i: number) => number) | null;
 }
 
 interface Candidate extends EvOption {
@@ -166,6 +213,8 @@ export function decidePostflop(p: PostflopInput): { advice: Advice; options: EvO
   const { hero, board, pot, toCall, heroStack, ranges, equity } = p;
   const boardI = board.map(cardToInt);
   const river = board.length === 5;
+  const street = board.length === 3 ? "flop" : board.length === 4 ? "turn" : "river";
+  const players = ranges.length + 1;
   const R = river ? 1 : p.realization;
   const call = Math.min(toCall, heroStack);
   const heroClass = postflopClass(cardToInt(hero[0]), cardToInt(hero[1]), boardI);
@@ -177,18 +226,20 @@ export function decidePostflop(p: PostflopInput): { advice: Advice; options: EvO
     return out;
   });
 
-  /** Chance everyone folds to an increase of `size` × pot, and the hands that continue. */
-  const foldProfile = (size: number) => {
+  /** Chance everyone folds to an increase of `size` × pot (adding `amount` chips), and the hands that continue. */
+  const foldProfile = (size: number, amount: number) => {
     let allFold = 1;
     const continuing: WeightedRange[] = [];
     ranges.forEach((r, o) => {
+      const learned = p.foldFor?.(o, amount) ?? null;
+      const fold = learned ?? ((i: number) => foldProbability(POST_CLASSES[classes[o][i]], street, size, players, p.roles?.[o]));
       let folds = 0;
       for (let i = 0; i < r.cum.length; i++) {
         const w = i === 0 ? r.cum[0] : r.cum[i] - r.cum[i - 1];
-        folds += w * foldChance(POST_CLASSES[classes[o][i]], size, river);
+        folds += w * fold(i);
       }
       allFold *= folds / r.total;
-      const cont = reweight(r, (i) => 1 - foldChance(POST_CLASSES[classes[o][i]], size, river));
+      const cont = reweight(r, (i) => 1 - fold(i));
       if (cont) continuing.push(cont);
     });
     return { allFold, continuing };
@@ -200,7 +251,7 @@ export function decidePostflop(p: PostflopInput): { advice: Advice; options: EvO
     if (options.some((o) => o.action === action && o.amount === amount)) return;
     const increase = action === "bet" ? amount : amount - call;
     const size = increase / Math.max(1, pot + call);
-    const { allFold, continuing } = foldProfile(size);
+    const { allFold, continuing } = foldProfile(size, amount);
     const eqCalled = continuing.length ? p.equityAgainst(continuing) : equity;
     const Rc = amount >= heroStack ? 1 : R;
     const potIfCalled = pot + amount + increase;
@@ -210,12 +261,12 @@ export function decidePostflop(p: PostflopInput): { advice: Advice; options: EvO
 
   if (toCall <= 0) {
     options.push({ action: "check", amount: 0, ev: R * equity * pot });
-    for (const f of [0.33, 0.66, 1]) aggressive("bet", f * pot);
+    for (const f of STRATEGY.betSizes) aggressive("bet", f * pot);
   } else {
     options.push({ action: "fold", amount: 0, ev: 0 });
     const Rc = call >= heroStack ? 1 : R;
     options.push({ action: "call", amount: call, ev: Rc * equity * (pot + call) - call });
-    if (heroStack > call) for (const f of [0.75, 1.25]) aggressive("raise", call + f * (pot + call));
+    if (heroStack > call) for (const f of STRATEGY.raiseSizes) aggressive("raise", call + f * (pot + call));
   }
 
   const passive = options
@@ -225,7 +276,7 @@ export function decidePostflop(p: PostflopInput): { advice: Advice; options: EvO
     .filter((o) => o.action === "bet" || o.action === "raise")
     .reduce<Candidate | null>((a, b) => (!a || b.ev > a.ev ? b : a), null);
   // Betting must beat the passive option by a little: it risks more.
-  const choice = bestAggressive && bestAggressive.ev > passive.ev + 0.02 * pot ? bestAggressive : passive;
+  const choice = bestAggressive && bestAggressive.ev > passive.ev + STRATEGY.evMargin * pot ? bestAggressive : passive;
 
   const publicOptions: EvOption[] = options.map(({ action, amount, ev, foldChance: f }) => ({
     action,

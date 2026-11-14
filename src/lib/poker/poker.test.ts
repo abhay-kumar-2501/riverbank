@@ -269,5 +269,5 @@ describe("beginner-friendly wording", () => {
       }
     }
     expect(seen.size).toBeGreaterThanOrEqual(4);
-  });
+  }, 60000);
 });

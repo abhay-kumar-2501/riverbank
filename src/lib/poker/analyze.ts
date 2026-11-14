@@ -1,11 +1,25 @@
-import { type Card, isCard } from "./cards";
-import { decidePostflop, decidePreflop, type Advice, type EvOption } from "./decide";
+import { cardToInt, type Card, isCard } from "./cards";
+import { decidePostflop, decidePreflop, getStrategy, type Advice, type EvOption } from "./decide";
 import { calculateEquity, exactEquityHeadsUp, type EquityResult } from "./equity";
 import { describeHand } from "./evaluator";
+import { drawType } from "./features";
+import {
+  candidateMoves,
+  getDecisionModel,
+  opponentAggression,
+  scoreMoves,
+  type Candidate,
+  type DecisionContext,
+} from "./learned";
+import { attachRows, buildModelRange, foldModel, getActionModel, heroBoardPct, type ModelRead } from "./model";
 import { findOuts, type OutsResult } from "./outs";
 import {
   actsLast,
+  blindSeats,
   buildRange,
+  handPercentile,
+  playersBehind,
+  roleFor,
   describeRead,
   readOpponents,
   unknownRead,
@@ -40,6 +54,8 @@ export interface AnalyzeRequest {
   liveSeats?: number[];
   /** Optional: session counts per player, to adapt to loose or tight players. */
   playerStats?: PlayerStat[];
+  /** Optional: current chip stacks by seat (enables stack-depth reads). */
+  stacks?: Record<string, number>;
 }
 
 export interface OpponentReadSummary {
@@ -79,6 +95,8 @@ export interface AnalyzeResponse {
   inPosition: boolean | null;
   /** After the flop: average chips won by each option, best first. */
   options: EvOption[];
+  /** Learned-decision details (only with history and seats). */
+  decision?: DecisionInfo;
   ms: number;
 }
 
@@ -141,6 +159,14 @@ export function validateRequest(body: unknown): AnalyzeRequest | string {
     req.buttonSeat = b.buttonSeat as number;
     req.liveSeats = live as number[];
   }
+  if (b.stacks !== undefined) {
+    const st = b.stacks;
+    if (!st || typeof st !== "object" || Array.isArray(st)) return "stacks must map seat → chips";
+    for (const [k, v] of Object.entries(st as Record<string, unknown>)) {
+      if (!isSeat(Number(k)) || typeof v !== "number" || !Number.isFinite(v) || v < 0) return "stacks must map seat (0-9) → chips";
+    }
+    req.stacks = st as Record<string, number>;
+  }
   if (b.playerStats !== undefined) {
     const stats = b.playerStats;
     if (!Array.isArray(stats) || stats.length > 10) return "playerStats must be an array of at most 10 entries";
@@ -148,6 +174,9 @@ export function validateRequest(body: unknown): AnalyzeRequest | string {
       const { seat, hands, vpip, pfr } = (s ?? {}) as Record<string, unknown>;
       const count = (x: unknown) => Number.isInteger(x) && (x as number) >= 0;
       if (!isSeat(seat) || !count(hands) || !count(vpip) || !count(pfr)) return "playerStats entries need seat, hands, vpip, pfr";
+      const { postBets, postCalls } = (s ?? {}) as Record<string, unknown>;
+      if ((postBets !== undefined && !count(postBets)) || (postCalls !== undefined && !count(postCalls)))
+        return "playerStats postBets/postCalls must be counts";
       if ((vpip as number) > (hands as number) || (pfr as number) > (vpip as number)) return "playerStats must have pfr ≤ vpip ≤ hands";
     }
     req.playerStats = stats as PlayerStat[];
@@ -245,7 +274,7 @@ export function streetForBoard(board: Card[]): "preflop" | "flop" | "turn" | "ri
   return board.length === 0 ? "preflop" : board.length === 3 ? "flop" : board.length === 4 ? "turn" : "river";
 }
 
-interface OpponentModel {
+export interface OpponentModel {
   ctx: TableContext | null;
   reading: HandReading | null;
   reads: OpponentReadSummary[];
@@ -255,7 +284,8 @@ interface OpponentModel {
   narrowed: boolean;
 }
 
-function buildModel(req: AnalyzeRequest): OpponentModel {
+/** Opponent ranges for a request (exported for the simulator's accuracy checks). */
+export function buildOpponentModel(req: AnalyzeRequest): OpponentModel {
   const ctx =
     req.buttonSeat !== undefined && req.liveSeats ? { buttonSeat: req.buttonSeat, liveSeats: req.liveSeats } : null;
   const reading =
@@ -263,19 +293,44 @@ function buildModel(req: AnalyzeRequest): OpponentModel {
       ? readOpponents(req.history, req.heroSeat, ctx ?? undefined, req.playerStats)
       : null;
 
-  const opponentReads = (reading?.reads ?? []).slice(0, req.opponents);
+  let opponentReads: ModelRead[] = (reading?.reads ?? []).slice(0, req.opponents);
+  const startStacks = startingStacks(req);
+  if (getActionModel() && reading && req.history && req.heroSeat !== undefined) {
+    opponentReads = attachRows(opponentReads, req.history, req.board, req.heroSeat, ctx ?? undefined, startStacks, req.playerStats ?? []);
+  }
   while (opponentReads.length < req.opponents) opponentReads.push(unknownRead());
 
   const reads: OpponentReadSummary[] = [];
   const ranges: WeightedRange[] = [];
   let narrowed = false;
   for (const read of opponentReads) {
-    const range = buildRange(read, req.board, req.hero) ?? buildRange(unknownRead(), req.board, req.hero)!;
+    const range =
+      (read.seat >= 0 ? buildModelRange(read, req.board, req.hero) : null) ??
+      buildRange(read, req.board, req.hero) ??
+      buildRange(unknownRead(), req.board, req.hero)!;
     ranges.push(range);
     if (range.share < 0.999) narrowed = true;
     if (read.seat >= 0) reads.push({ seat: read.seat, summary: describeRead(read), rangeShare: range.share });
   }
   return { ctx, reading, reads, ranges, narrowed };
+}
+
+/** Starting stacks for this hand: current stacks plus what each seat has put in. */
+export function startingStacks(req: AnalyzeRequest): Record<number, number> | undefined {
+  if (!req.stacks) return undefined;
+  const put = new Map<number, number>();
+  const streetTo = new Map<string, number>();
+  for (const e of req.history ?? []) {
+    if (e.type === "post" || e.type === "call" || e.type === "bet" || e.type === "raise") {
+      const key = `${e.street}:${e.seat}`;
+      const prev = streetTo.get(key) ?? 0;
+      put.set(e.seat, (put.get(e.seat) ?? 0) + Math.max(0, e.to - prev));
+      streetTo.set(key, e.to);
+    }
+  }
+  const out: Record<number, number> = {};
+  for (const [k, v] of Object.entries(req.stacks)) out[Number(k)] = v + (put.get(Number(k)) ?? 0);
+  return out;
 }
 
 /** Exact heads-up on the turn/river; Monte Carlo otherwise. */
@@ -288,17 +343,38 @@ function decapitalize(s: string): string {
   return s.charAt(0).toLowerCase() + s.slice(1);
 }
 
-export function analyze(req: AnalyzeRequest): AnalyzeResponse {
+/** Speed settings, used by the simulator to run many hands quickly. */
+export interface AnalyzeOptions {
+  iterations?: number;
+  evIterations?: number;
+  /** Return the learned-decision inputs (used by the simulator's rollouts). */
+  withDecision?: boolean;
+  /** Ignore the learned decision model (the simulator's baseline policy). */
+  noLearned?: boolean;
+}
+
+export interface DecisionInfo {
+  context: DecisionContext;
+  moves: Candidate[];
+  /** Predicted gain per move (big blinds), when the decision model is loaded. */
+  gains: number[] | null;
+  /** Which move the advice maps to. */
+  chosen: number;
+  /** True when the learned model changed the advice. */
+  learned: boolean;
+}
+
+export function analyze(req: AnalyzeRequest, opts: AnalyzeOptions = {}): AnalyzeResponse {
   const start = Date.now();
   const street = streetForBoard(req.board);
-  const model = buildModel(req);
+  const model = buildOpponentModel(req);
 
-  const vsRandom = equityAgainst(req, null, req.opponents);
+  const vsRandom = equityAgainst(req, null, req.opponents, opts.iterations);
   let eq = vsRandom;
   let equityVsRandom: number | null = null;
   if (model.narrowed) {
     try {
-      eq = equityAgainst(req, model.ranges, req.opponents);
+      eq = equityAgainst(req, model.ranges, req.opponents, opts.iterations);
       equityVsRandom = vsRandom.equity;
     } catch {
       // Ranges too tight to deal together: fall back to random hands.
@@ -327,8 +403,34 @@ export function analyze(req: AnalyzeRequest): AnalyzeResponse {
             equity: eq.equity,
           })
         : adviseAction(eq.equity, req, street);
+  } else if (!model.reading) {
+    // Without the action history every opponent looks like "any two cards",
+    // which is mostly junk and makes folds look far likelier than they are.
+    // Use the plain odds-based advice instead of expected-value betting.
+    advice = adviseAction(eq.equity, req, street);
   } else {
     try {
+      const remaining = [...model.reading.reads.map((r) => r.seat), req.heroSeat ?? -1];
+      const roles = model.reading.reads
+        .slice(0, model.ranges.length)
+        .map((r) => roleFor(model.ctx, r.seat, remaining, model.reading!.lastRaiserSeat));
+      const street3 = street as "flop" | "turn" | "river";
+      const heroStreetTo =
+        req.history!.filter((e) => e.street === street3 && e.seat === req.heroSeat).at(-1)?.to ?? 0;
+      const seats = model.reading.reads.slice(0, model.ranges.length).map((r) => r.seat);
+      const foldFor =
+        foldModel(
+          req.history!,
+          req.board,
+          req.heroSeat!,
+          heroStreetTo,
+          street3,
+          seats,
+          model.ranges,
+          model.ctx ?? undefined,
+          startingStacks(req),
+          req.playerStats ?? [],
+        ) ?? undefined;
       const decision = decidePostflop({
         hero: req.hero,
         board: req.board,
@@ -337,8 +439,10 @@ export function analyze(req: AnalyzeRequest): AnalyzeResponse {
         heroStack: req.heroStack,
         ranges: model.ranges,
         equity: eq.equity,
-        realization: inPosition === null ? 1 : inPosition ? 1.05 : 0.9,
-        equityAgainst: (ranges) => equityAgainst(req, ranges, ranges.length, 8000).equity,
+        realization: inPosition === null ? 1 : inPosition ? getStrategy().realizeIP : getStrategy().realizeOOP,
+        equityAgainst: (ranges) => equityAgainst(req, ranges, ranges.length, opts.evIterations ?? 8000).equity,
+        roles,
+        foldFor,
       });
       advice = decision.advice;
       options = [...decision.options].sort((a, b) => b.ev - a.ev);
@@ -351,6 +455,12 @@ export function analyze(req: AnalyzeRequest): AnalyzeResponse {
   const call = Math.min(req.toCall, req.heroStack);
   const potOdds = call > 0 ? call / (req.pot + call) : null;
   const callEv = call > 0 ? eq.equity * (req.pot + call) - call : null;
+
+  let decision: (DecisionInfo & { override?: Advice }) | undefined;
+  if (model.reading && req.history && req.heroSeat !== undefined) {
+    decision = learnedDecision(req, model, street, eq.equity, vsRandom.equity, potOdds ?? 0, inPosition, options, advice, opts);
+    if (decision.learned) advice = decision.override!;
+  }
 
   return {
     handName: describeHand([...req.hero, ...req.board]),
@@ -369,6 +479,108 @@ export function analyze(req: AnalyzeRequest): AnalyzeResponse {
     exact: eq.exact,
     inPosition,
     options,
+    ...(decision && (opts.withDecision || decision.gains) ? { decision: stripOverride(decision) } : {}),
     ms: Date.now() - start,
   };
+}
+
+function stripOverride(d: DecisionInfo & { override?: Advice }): DecisionInfo {
+  const { override: _unused, ...rest } = d;
+  void _unused;
+  return rest;
+}
+
+/** Minimum predicted gain (big blinds) before the learned model overrides the advice. */
+const LEARNED_MARGIN = 0.25;
+
+function learnedDecision(
+  req: AnalyzeRequest,
+  model: OpponentModel,
+  street: "preflop" | "flop" | "turn" | "river",
+  equity: number,
+  equityVsRandom: number,
+  potOdds: number,
+  inPosition: boolean | null,
+  options: EvOption[],
+  advice: Advice,
+  opts: AnalyzeOptions,
+): DecisionInfo & { override?: Advice } {
+  const history = req.history!;
+  const heroSeat = req.heroSeat!;
+  const reading = model.reading!;
+  const streetTo = history.filter((e) => e.street === street && e.seat === heroSeat).at(-1)?.to ?? 0;
+  const bigBlind = Math.max(2, ...history.filter((e) => e.type === "post").map((e) => e.to));
+  const currentBet = streetTo + req.toCall;
+  const moves = candidateMoves({ street, pot: req.pot, toCall: req.toCall, stack: req.heroStack, streetTo, currentBet, bigBlind });
+  const passive = options.find((o) => o.action === "check" || o.action === "call");
+  const bets = options.filter((o) => o.action === "bet" || o.action === "raise").sort((a, b) => a.amount - b.amount);
+  const shares = model.reads.map((r) => r.rangeShare);
+  const heroI = req.hero.map(cardToInt);
+  const boardI = req.board.map(cardToInt);
+  const context: DecisionContext = {
+    street,
+    equity,
+    equityVsRandom,
+    potOdds,
+    pot: req.pot,
+    toCall: req.toCall,
+    stack: req.heroStack,
+    opponents: req.opponents,
+    inPosition,
+    handPct: handPercentile(req.hero),
+    boardPct: boardI.length ? heroBoardPct(heroI[0], heroI[1], boardI) : -1,
+    draw: boardI.length ? drawType(heroI[0], heroI[1], boardI) : 0,
+    preflopRaises: reading.preflopRaises,
+    limpers: reading.limpers,
+    behind: model.ctx ? playersBehind(model.ctx, heroSeat) : -1,
+    isBB: model.ctx ? blindSeats(model.ctx).bb === heroSeat : false,
+    streetTo,
+    passiveEv: passive?.ev ?? 0,
+    bestBetEv: bets.length ? Math.max(...bets.map((b) => b.ev)) : 0,
+    foldSmall: bets[0]?.foldChance ?? -1,
+    foldLarge: bets.at(-1)?.foldChance ?? -1,
+    oppAggression: opponentAggression(history, heroSeat, street),
+    heroAggressor: reading.lastRaiserSeat === heroSeat,
+    rangeMin: shares.length ? Math.min(...shares) : 1,
+    rangeMean: shares.length ? shares.reduce((a, b) => a + b, 0) / shares.length : 1,
+  };
+
+  // Which menu move the current advice corresponds to.
+  let chosen = moves.findIndex((m) => m.id === (advice.action === "fold" ? 0 : advice.action === "check" || advice.action === "call" ? 1 : -1));
+  if (chosen < 0) {
+    const to = streetTo + (advice.sizeTo ?? 0);
+    chosen = moves.reduce((best, m, i) => (m.id >= 2 && (best < 0 || Math.abs(m.to - to) < Math.abs(moves[best].to - to)) ? i : best), -1);
+    if (chosen < 0) chosen = moves.findIndex((m) => m.id === 1);
+  }
+
+  const m = opts.noLearned ? null : getDecisionModel();
+  if (!m) return { context, moves, gains: null, chosen, learned: false };
+  const gains = scoreMoves(m, context, moves);
+  let best = chosen;
+  gains.forEach((g, i) => {
+    if (g > gains[best]) best = i;
+  });
+  if (best === chosen || gains[best] - gains[chosen] < LEARNED_MARGIN) return { context, moves, gains, chosen, learned: false };
+
+  const mv = moves[best];
+  const gainChips = Math.round((gains[best] - gains[chosen]) * bigBlind);
+  const win = `You win ${Math.round(equity * 100)}%`;
+  let override: Advice;
+  if (mv.id === 0) override = { action: "fold", label: "Fold", reason: `${win} · trained play · folding saves ~${gainChips} chips` };
+  else if (mv.id === 1)
+    override = req.toCall > 0
+      ? { action: "call", label: req.toCall >= req.heroStack ? "All-in" : "Call", reason: `${win} · trained play · calling earns ~${gainChips} more` }
+      : { action: "check", label: "Check", reason: `${win} · trained play · checking earns ~${gainChips} more` };
+  else {
+    const add = mv.to - streetTo;
+    const isBet = currentBet === 0;
+    override = {
+      action: isBet ? "bet" : "raise",
+      label: mv.id === 5 || add >= req.heroStack ? "All-in" : isBet && street !== "preflop" ? "Bet" : "Raise",
+      sizeTo: Math.min(add, req.heroStack),
+      kind: equity >= 0.5 ? "value" : context.draw > 0 ? "semi-bluff" : "bluff",
+      reason: `${win} · trained play · earns ~${gainChips} more`,
+    };
+  }
+  return { context, moves, gains, chosen: best, learned: true, override };
 }

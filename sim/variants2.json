@@ -1,0 +1,10 @@
+{
+  "combined (realize 1, open 1.25, defend 1.3)": { "realizeIP": 1, "realizeOOP": 1, "openScale": 1.25, "defendScale": 1.3 },
+  "realize 1/1": { "realizeIP": 1, "realizeOOP": 1 },
+  "open x1.25": { "openScale": 1.25 },
+  "open x1.5": { "openScale": 1.5 },
+  "defend x1.3": { "defendScale": 1.3 },
+  "defend x1.6": { "defendScale": 1.6 },
+  "3bet x1.3": { "threeBetScale": 1.3 },
+  "evMargin 0": { "evMargin": 0 }
+}
