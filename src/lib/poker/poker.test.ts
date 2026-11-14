@@ -126,6 +126,51 @@ describe("advice", () => {
   });
 });
 
+describe("advice: sizing and preflop", () => {
+  const base: AnalyzeRequest = { hero: h("Ah Kh"), board: [], opponents: 8, pot: 3, toCall: 2, heroStack: 200 };
+
+  it("caps a bet at the stack and calls it all-in", () => {
+    // Multiway flop, pot 624, only 122 behind: 2/3 pot would be ~412.
+    const a = adviseAction(0.5, { ...base, board: h("2c 7d 9s"), opponents: 3, pot: 624, toCall: 0, heroStack: 122 }, "flop");
+    expect(a.action).toBe("bet");
+    expect(a.label).toBe("All-in");
+    expect(a.sizeTo).toBe(122);
+  });
+
+  it("caps a raise at the stack", () => {
+    const a = adviseAction(0.9, { ...base, board: h("2c 7d 9s"), opponents: 1, pot: 100, toCall: 50, heroStack: 80 }, "flop");
+    expect(a.action).toBe("raise");
+    expect(a.label).toBe("All-in");
+    expect(a.sizeTo).toBe(80);
+  });
+
+  it("keeps a normal bet size when the stack is deep", () => {
+    const a = adviseAction(0.5, { ...base, board: h("2c 7d 9s"), opponents: 3, pot: 60, toCall: 0, heroStack: 500 }, "flop");
+    expect(a.label).toBe("Bet ~40");
+    expect(a.sizeTo).toBe(40);
+  });
+
+  it("raises AKs 9-handed facing just the big blind", () => {
+    expect(adviseAction(0.227, base, "preflop").action).toBe("raise");
+    expect(analyze(base).advice.action).toBe("raise");
+  });
+
+  it("raises AKs when folded to it against 7 opponents", () => {
+    expect(adviseAction(0.25, { ...base, opponents: 7 }, "preflop").action).toBe("raise");
+  });
+
+  it("folds 72o 9-handed", () => {
+    expect(analyze({ ...base, hero: h("7h 2d") }).advice.action).toBe("fold");
+  });
+
+  it("uses pot odds for a big preflop call", () => {
+    // Facing an all-in for the whole stack heads-up: AA calls, 72o folds.
+    const shove = { ...base, opponents: 1, pot: 203, toCall: 200, heroStack: 200 };
+    expect(adviseAction(0.85, shove, "preflop").label).toBe("Call (all-in)");
+    expect(adviseAction(0.35, shove, "preflop").action).toBe("fold");
+  });
+});
+
 describe("analyze + API", () => {
   it("validates requests", () => {
     expect(validateRequest({ ...{ hero: ["Ah"], board: [], opponents: 1, pot: 0, toCall: 0, heroStack: 0 } })).toBeTypeOf("string");
