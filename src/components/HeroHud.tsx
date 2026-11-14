@@ -22,6 +22,7 @@ export function HeroHud({
   data,
   loading,
   error,
+  showAdvice,
   onCardsTap,
 }: {
   hero: Card[];
@@ -30,6 +31,7 @@ export function HeroHud({
   data: AnalyzeResponse | null;
   loading: boolean;
   error: string | null;
+  showAdvice: boolean;
   onCardsTap: () => void;
 }) {
   const ready = hero.length === 2;
@@ -58,13 +60,13 @@ export function HeroHud({
                 <span className={`num text-[26px] font-medium leading-none ${loading ? "text-text-2" : "text-text"}`}>
                   {data ? pct(data.equity, 1) : "··"}
                 </span>
-                <span className="cap">eq · vs {opponents}</span>
+                <span className="cap whitespace-nowrap">eq · vs {opponents}</span>
               </div>
               <div className="mt-1 truncate text-[12px] text-text-2">
                 {error ? <span className="text-neg">{error}</span> : (data?.handName ?? "Calculating…")}
               </div>
             </div>
-            {data && (
+            {data && showAdvice && (
               <div
                 className={`shrink-0 rounded-[6px] border px-2 py-1 text-[11px] font-semibold tracking-[0.1em] ${
                   ADVICE_TONE[data.advice.action]

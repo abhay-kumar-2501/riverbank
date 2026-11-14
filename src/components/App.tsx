@@ -182,6 +182,7 @@ export function App() {
         data={analysis.data}
         loading={analysis.loading}
         error={analysis.error}
+        showAdvice={game.phase === "betting" || game.phase === "deal"}
         onCardsTap={() => setPicker({ kind: "hero" })}
       />
 

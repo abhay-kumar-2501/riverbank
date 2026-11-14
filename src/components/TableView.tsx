@@ -66,14 +66,14 @@ export function TableView({
               className={`press absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-[8px] border px-1.5 py-1 ${
                 isToAct ? "to-act border-brass bg-ink-2" : isHero ? "border-rule-strong bg-ink-2" : "border-rule bg-ink-1"
               } ${muted ? "opacity-35" : ""}`}
-              style={{ left: `${pt.x}%`, top: `${pt.y}%`, width: dense ? 62 : 70 }}
+              style={{ left: `${pt.x}%`, top: `${pt.y}%`, width: dense ? 66 : 72 }}
               aria-label={`${seatName(p.seat)} ${pos[p.seat] ?? ""}`}
             >
               <div className="flex w-full items-center justify-between gap-1">
                 <span className={`text-[10px] font-semibold tracking-[0.06em] ${isHero ? "text-brass" : "text-text-2"}`}>
                   {isHero ? "YOU" : seatName(p.seat)}
                 </span>
-                <span className="text-[9px] font-semibold tracking-[0.06em] text-text-3">{pos[p.seat] ?? ""}</span>
+                <span className="truncate text-[9px] font-semibold tracking-[0.02em] text-text-3">{pos[p.seat] ?? ""}</span>
               </div>
               <div className={`num w-full text-left text-[13px] leading-tight ${p.allIn ? "text-brass" : "text-text"}`}>
                 {p.out ? "—" : p.stack}

@@ -76,6 +76,9 @@ const clone = (g: Game): Game => structuredClone(g);
 
 export const seatName = (seat: number) => `S${seat + 1}`;
 
+const winsText = (g: Game, seat: number, amount: number) =>
+  seat === g.config.heroSeat ? `You win ${amount}` : `${seatName(seat)} wins ${amount}`;
+
 // ---------------------------------------------------------------- seating
 
 function nextSeat(g: Game, from: number, pred: (p: Player) => boolean): number | null {
@@ -268,7 +271,7 @@ function awardUncontested(g: Game): Game {
   g.pots = [{ amount: total, eligible: [winner.seat], winners: [winner.seat] }];
   g.phase = "complete";
   g.toAct = null;
-  g.result = `${seatName(winner.seat)} wins ${total}`;
+  g.result = winsText(g, winner.seat, total);
   return g;
 }
 
@@ -323,7 +326,7 @@ function maybeFinish(g: Game): Game {
       pot.winners!.forEach((w, i) => (won[w] = (won[w] ?? 0) + share + (i === 0 ? extra : 0)));
     }
     g.result = Object.entries(won)
-      .map(([seat, amt]) => `${seatName(Number(seat))} wins ${amt}`)
+      .map(([seat, amt]) => winsText(g, Number(seat), amt))
       .join(" · ");
   }
   return g;

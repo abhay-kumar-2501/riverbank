@@ -57,7 +57,10 @@ export function useAnalysis(input: AnalyzeInput | null) {
       last.current = "";
       return;
     }
-    if (key === last.current) return;
+    if (key === last.current) {
+      setLoading(false);
+      return;
+    }
     const ctrl = new AbortController();
     setLoading(true);
     const t = setTimeout(async () => {

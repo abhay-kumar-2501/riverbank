@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": ["-c", "export PATH=$HOME/miniconda3/envs/poker/bin:$PATH && npm run dev -- -p 3100"],
+      "port": 3100
+    }
+  ]
+}
