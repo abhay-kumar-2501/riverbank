@@ -17,7 +17,7 @@ export function CameraCapture({ onDetected }: { onDetected: (cards: Card[]) => v
     (async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error("Camera needs HTTPS or localhost");
+          throw new Error("Camera needs a secure (https) page");
         }
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } },
@@ -60,15 +60,15 @@ export function CameraCapture({ onDetected }: { onDetected: (cards: Card[]) => v
     try {
       cards = await detectCards(c);
     } catch (e) {
-      setMessage(`${(e as Error).message}. Pick the cards below.`);
+      setMessage(`${(e as Error).message} · pick below`);
       return;
     }
     if (cards.length) {
       onDetected(cards);
-      setMessage(`Detected ${cards.join(" ")}. Check below.`);
+      setMessage(`Found ${cards.join(" ")} · check below`);
     } else {
       setMessage(
-        DETECTOR_READY ? "No cards found. Try again closer." : "Auto-detect not wired yet. Pick the cards below.",
+        DETECTOR_READY ? "No cards found · move closer" : "Auto-detect unavailable · pick below",
       );
     }
   };

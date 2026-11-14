@@ -1,16 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { CURRENCIES, formatMoney, type MoneyFormat, moneyInput, parseMoney } from "@/lib/money";
 import type { Config } from "@/lib/poker/game";
 import { seatPoint } from "@/lib/seatLayout";
-
-const BLIND_PRESETS: [number, number][] = [
-  [1, 2],
-  [2, 5],
-  [5, 10],
-  [25, 50],
-];
-const STACK_BB = [50, 100, 200];
+import { CardFan, Guilloche, Mark } from "./Ornaments";
 
 export interface SetupResult {
   config: Config;
@@ -23,9 +17,11 @@ export interface ResumeInfo {
   onResume: () => void;
 }
 
+const fmtOf = (symbol: string): MoneyFormat => ({ symbol, unit: symbol ? 100 : 1 });
+
 /**
- * Landing screen. One decision up front (how many players), everything
- * else has a sensible default and lives behind "Table details".
+ * Landing screen: how many players and how much money is in play. Seats and
+ * dealer have sensible defaults behind "Seats & dealer".
  */
 export function Home({
   initial,
@@ -36,16 +32,28 @@ export function Home({
   resume?: ResumeInfo | null;
   onStart: (r: SetupResult) => void;
 }) {
-  const [n, setN] = useState(initial?.config.numPlayers ?? 6);
-  const [hero, setHero] = useState(initial?.config.heroSeat ?? 0);
-  const [button, setButton] = useState(initial?.button ?? (initial?.config.numPlayers ?? 6) - 1);
+  const c = initial?.config;
+  const f0: MoneyFormat = { symbol: c?.currency ?? "$", unit: c?.unit ?? (c ? 1 : 100) };
+  const [n, setN] = useState(c?.numPlayers ?? 6);
+  const [hero, setHero] = useState(c?.heroSeat ?? 0);
+  const [button, setButton] = useState(initial?.button ?? (c?.numPlayers ?? 6) - 1);
   const [placing, setPlacing] = useState<"hero" | "button">("button");
-  const [sb, setSb] = useState(initial?.config.sb ?? 1);
-  const [bb, setBb] = useState(initial?.config.bb ?? 2);
-  const [stackBb, setStackBb] = useState(
-    initial ? Math.round(initial.config.startStack / initial.config.bb) : 100,
+  const [symbol, setSymbol] = useState<string>(c?.currency ?? (c ? "" : "$"));
+  const [sbText, setSbText] = useState(c ? moneyInput(c.sb, f0) : "1");
+  const [bbText, setBbText] = useState(c ? moneyInput(c.bb, f0) : "2");
+  const [mineText, setMineText] = useState(
+    c ? moneyInput(c.startStacks?.[c.heroSeat] ?? c.startStack, f0) : "200",
   );
-  const [details, setDetails] = useState(false);
+  const [othersText, setOthersText] = useState(c ? moneyInput(c.startStack, f0) : "");
+  const [seats, setSeats] = useState(false);
+
+  const f = fmtOf(symbol);
+  const sb = parseMoney(sbText, f);
+  const bb = parseMoney(bbText, f);
+  const mine = parseMoney(mineText, f);
+  const others = parseMoney(othersText, f) ?? mine;
+  const valid =
+    sb != null && bb != null && bb > 0 && sb <= bb && mine != null && mine > 0 && others != null && others > 0;
 
   const changeN = (v: number) => {
     setN(v);
@@ -53,10 +61,27 @@ export function Home({
     setButton((b) => (b >= v ? v - 1 : b));
   };
 
-  const start = () =>
-    onStart({ config: { numPlayers: n, heroSeat: hero, sb, bb, startStack: stackBb * bb }, button });
+  const start = () => {
+    if (!valid) return;
+    const startStacks = Array.from({ length: n }, (_, s) => (s === hero ? mine! : others!));
+    onStart({
+      config: {
+        numPlayers: n,
+        heroSeat: hero,
+        sb: sb!,
+        bb: bb!,
+        startStack: others!,
+        startStacks,
+        unit: f.unit,
+        currency: symbol,
+      },
+      button,
+    });
+  };
 
-  const dealerName = button === hero ? "you" : `Seat ${button + 1}`;
+  const presets: [string, string][] = symbol
+    ? [["0.25", "0.50"], ["1", "2"], ["2", "5"], ["5", "10"]]
+    : [["1", "2"], ["5", "10"], ["25", "50"], ["100", "200"]];
 
   return (
     <main className="mx-auto flex min-h-[100dvh] max-w-[520px] flex-col px-5 pt-[max(18px,env(safe-area-inset-top))]">
@@ -68,21 +93,21 @@ export function Home({
         <span className="cap">Texas Hold&apos;em</span>
       </header>
 
-      <section className="mt-9">
-        <h1 className="font-display text-[40px] leading-[1.02] tracking-[-0.01em] text-text">
+      <section className="relative mt-8">
+        <Guilloche className="pointer-events-none absolute -right-14 -top-12 h-[230px] w-[230px] text-brass opacity-[0.18]" />
+        <CardFan className="pointer-events-none absolute -top-1 right-1" />
+        <h1 className="relative font-display text-[40px] leading-[1.02] tracking-[-0.01em] text-text">
           Know your odds
           <br />
-          <span className="text-brass">on every hand.</span>
+          <span className="text-brass">on every hand</span>
         </h1>
-        <p className="mt-3 max-w-[34ch] text-[14px] leading-relaxed text-text-2">
-          Record what each player does. We show your chance of winning and suggest your move in plain English.
-        </p>
+        <p className="relative mt-3 text-[14px] text-text-2">Every move · your odds · your next step</p>
       </section>
 
       {resume && (
         <button
           onClick={resume.onResume}
-          className="press mt-6 flex items-center justify-between rounded-[10px] border border-rule bg-ink-1 px-4 py-3 text-left"
+          className="press relative mt-6 flex items-center justify-between rounded-[10px] border border-rule bg-ink-1 px-4 py-3 text-left"
         >
           <div>
             <div className="text-[14px] font-medium text-text">Continue your game</div>
@@ -97,7 +122,7 @@ export function Home({
       <section className="mt-7">
         <div className="flex items-baseline justify-between">
           <h2 className="text-[15px] font-medium text-text">How many players?</h2>
-          <span className="text-[12px] text-text-3">Count yourself too</span>
+          <span className="text-[12px] text-text-3">Including you</span>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2">
           {Array.from({ length: 9 }, (_, i) => i + 2).map((v) => (
@@ -105,7 +130,7 @@ export function Home({
               key={v}
               onClick={() => changeN(v)}
               aria-pressed={v === n}
-              className={`press num flex h-[58px] items-center justify-center rounded-[10px] border text-[22px] ${
+              className={`press num flex h-[54px] items-center justify-center rounded-[10px] border text-[22px] ${
                 v === n ? "border-brass bg-brass text-ink-0" : "border-rule bg-ink-1 text-text"
               }`}
             >
@@ -115,35 +140,90 @@ export function Home({
         </div>
       </section>
 
+      <section className="mt-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[15px] font-medium text-text">Money at the table</h2>
+          <div className="flex overflow-hidden rounded-[7px] border border-rule">
+            {CURRENCIES.map((cur) => (
+              <button
+                key={cur.label}
+                onClick={() => setSymbol(cur.symbol)}
+                aria-pressed={symbol === cur.symbol}
+                className={`press min-w-[32px] px-2 py-1 text-[12px] ${
+                  symbol === cur.symbol ? "bg-ink-3 text-brass" : "text-text-3"
+                }`}
+              >
+                {cur.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <MoneyField label="You bring" symbol={symbol} value={mineText} onChange={setMineText} big />
+          <MoneyField
+            label="Others bring"
+            symbol={symbol}
+            value={othersText}
+            placeholder={mineText || "0"}
+            onChange={setOthersText}
+            big
+          />
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <MoneyField label="Small blind" symbol={symbol} value={sbText} onChange={setSbText} />
+          <MoneyField label="Big blind" symbol={symbol} value={bbText} onChange={setBbText} />
+        </div>
+        <div className="mt-2 flex gap-1.5">
+          {presets.map(([a, b]) => (
+            <button
+              key={a + b}
+              onClick={() => (setSbText(a), setBbText(b))}
+              className={`press num h-8 min-w-0 flex-1 truncate rounded-[7px] border text-[12px] ${
+                sbText === a && bbText === b ? "border-brass text-brass" : "border-rule text-text-3"
+              }`}
+            >
+              {symbol}
+              {a}/{symbol}
+              {b}
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-[11px] text-text-3">
+          {valid
+            ? `Any amount works · change anyone's money later by tapping their seat`
+            : "Enter amounts · big blind at least the small blind"}
+        </p>
+      </section>
+
       <section className="mt-4 overflow-hidden rounded-[10px] border border-rule bg-ink-1">
         <button
-          onClick={() => setDetails((d) => !d)}
-          aria-expanded={details}
+          onClick={() => setSeats((d) => !d)}
+          aria-expanded={seats}
           className="press flex w-full items-center justify-between px-4 py-3 text-left"
         >
           <div>
-            <div className="text-[13px] font-medium text-text">Table details</div>
+            <div className="text-[13px] font-medium text-text">Seats & dealer</div>
             <div className="mt-0.5 text-[12px] text-text-3">
-              Blinds {sb}/{bb} · {stackBb * bb} chips each · Dealer: {dealerName}
+              Dealer: {button === hero ? "you" : `Seat ${button + 1}`} · tap to change
             </div>
           </div>
-          <span className={`text-text-3 transition-transform ${details ? "rotate-180" : ""}`}>
+          <span className={`text-text-3 transition-transform ${seats ? "rotate-180" : ""}`}>
             <Chevron />
           </span>
         </button>
-
-        {details && (
+        {seats && (
           <div className="border-t border-rule px-4 pb-4 pt-3">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] text-text-2">Tap a seat to mark</span>
+              <span className="text-[12px] text-text-2">Tap a seat</span>
               <div className="flex overflow-hidden rounded-[7px] border border-rule text-[12px]">
-                {(["button", "hero"] as const).map((m) => (
+                {(["button", "hero"] as const).map((mode) => (
                   <button
-                    key={m}
-                    onClick={() => setPlacing(m)}
-                    className={`press px-3 py-1.5 ${placing === m ? "bg-ink-3 text-text" : "text-text-3"}`}
+                    key={mode}
+                    onClick={() => setPlacing(mode)}
+                    className={`press px-3 py-1.5 ${placing === mode ? "bg-ink-3 text-text" : "text-text-3"}`}
                   >
-                    {m === "hero" ? "Where you sit" : "The dealer"}
+                    {mode === "hero" ? "Your seat" : "Dealer"}
                   </button>
                 ))}
               </div>
@@ -172,37 +252,21 @@ export function Home({
                 );
               })}
             </div>
-
-            <div className="mt-3 text-[12px] text-text-2">Blinds (small / big)</div>
-            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-              {BLIND_PRESETS.map(([a, b]) => (
-                <Choice key={`${a}/${b}`} on={sb === a && bb === b} onClick={() => (setSb(a), setBb(b))}>
-                  {a}/{b}
-                </Choice>
-              ))}
-            </div>
-
-            <div className="mt-3 text-[12px] text-text-2">Chips each player starts with</div>
-            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-              {STACK_BB.map((v) => (
-                <Choice key={v} on={stackBb === v} onClick={() => setStackBb(v)}>
-                  {v * bb}
-                </Choice>
-              ))}
-            </div>
           </div>
         )}
       </section>
 
       <ol className="mt-7 grid grid-cols-3 gap-3 border-t border-rule pt-4">
         {[
-          ["01", "Tap what each player does"],
-          ["02", "Add cards as they're dealt"],
-          ["03", "See your odds and best move"],
-        ].map(([k, t]) => (
-          <li key={k}>
-            <div className="num text-[11px] text-brass">{k}</div>
-            <div className="mt-1 text-[12px] leading-snug text-text-2">{t}</div>
+          ["♠", "Record each move", "var(--text-2)"],
+          ["♥", "Add the cards", "var(--suit-h)"],
+          ["♦", "Get your best move", "var(--suit-d)"],
+        ].map(([suit, t, color]) => (
+          <li key={t}>
+            <div className="text-[15px] leading-none" style={{ color }}>
+              {suit}
+            </div>
+            <div className="mt-1.5 text-[12px] leading-snug text-text-2">{t}</div>
           </li>
         ))}
       </ol>
@@ -212,34 +276,48 @@ export function Home({
       <div className="safe-bottom sticky bottom-0 -mx-5 mt-6 bg-gradient-to-t from-ink-0 from-70% to-transparent px-5 pt-6">
         <button
           onClick={start}
+          disabled={!valid}
           className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[11px] bg-brass text-[15px] font-semibold text-ink-0"
         >
-          Start game with {n} players <Arrow />
+          Start game with {n} players{valid && ` · ${formatMoney(mine!, f)}`} <Arrow />
         </button>
       </div>
     </main>
   );
 }
 
-function Choice({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+export function MoneyField({
+  label,
+  symbol,
+  value,
+  placeholder,
+  onChange,
+  big,
+}: {
+  label: string;
+  symbol: string;
+  value: string;
+  placeholder?: string;
+  onChange: (v: string) => void;
+  big?: boolean;
+}) {
   return (
-    <button
-      onClick={onClick}
-      className={`press num h-10 rounded-[8px] border text-[14px] ${
-        on ? "border-brass text-brass" : "border-rule bg-ink-2 text-text-2"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Mark() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
-      <rect x="0.5" y="0.5" width="19" height="19" rx="4.5" stroke="var(--brass)" />
-      <path d="M10 4.5 14 10l-4 5.5L6 10l4-5.5Z" fill="var(--brass)" />
-    </svg>
+    <label className="block rounded-[9px] border border-rule bg-ink-1 px-3 py-2 focus-within:border-brass/60">
+      <span className="block text-[11px] text-text-3">{label}</span>
+      <span className="mt-0.5 flex items-baseline gap-0.5">
+        {symbol && <span className={`num text-text-2 ${big ? "text-[18px]" : "text-[16px]"}`}>{symbol}</span>}
+        <input
+          inputMode="decimal"
+          value={value}
+          placeholder={placeholder}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"))}
+          className={`num w-full min-w-0 bg-transparent text-text outline-none placeholder:text-text-3 ${
+            big ? "text-[20px]" : "text-[16px]"
+          }`}
+        />
+      </span>
+    </label>
   );
 }
 

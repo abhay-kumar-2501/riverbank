@@ -14,6 +14,7 @@ import {
   NEXT_STREET,
   potTotal,
   runUntilHero,
+  setBlinds,
   setBoard,
   setHeroCards,
   setStack,
@@ -21,12 +22,14 @@ import {
   STREET_CARDS,
   toCallFor,
 } from "@/lib/poker/game";
+import { formatMoney, formatOf, MoneyProvider } from "@/lib/money";
 import { useAnalysis } from "@/lib/useAnalysis";
 import { ActionDock } from "./ActionDock";
 import { CardPicker } from "./CardPicker";
 import { HeroHud } from "./HeroHud";
 import { Home, type SetupResult } from "./Home";
 import { ExplainSheet, HelpSheet } from "./InfoSheets";
+import { BlindsSheet, MenuSheet } from "./Menu";
 import { NumberPad } from "./NumberPad";
 import { TableView } from "./TableView";
 
@@ -39,7 +42,7 @@ interface Saved {
 }
 
 type Picker = { kind: "hero" } | { kind: "deal" } | { kind: "board" } | null;
-type Info = "help" | "explain" | null;
+type Info = "help" | "explain" | "menu" | "blinds" | null;
 
 export function App() {
   const [setup, setSetup] = useState<SetupResult | null>(null);
@@ -141,26 +144,32 @@ export function App() {
   const opponents = game.players.filter((p) => p.seat !== hero && !p.folded && !p.out).length;
   const nextStreet = NEXT_STREET[game.street];
   const showAdvice = game.phase === "betting" || game.phase === "deal";
+  // On your turn the suggestion lives in the action area, next to "I did this".
+  const heroToAct = game.phase === "betting" && game.toAct === hero;
   const strongSeats = new Set(
     (analysis.data?.reads ?? []).filter((r) => r.rangeShare < 0.1).map((r) => r.seat),
   );
+
+  const fmt = formatOf(game.config);
+  const m = (n: number) => formatMoney(n, fmt);
 
   const pickerProps = (() => {
     if (picker?.kind === "hero")
       return { title: "Your 2 cards", count: 2, initial: game.hero, used: game.board };
     if (picker?.kind === "deal" && nextStreet)
       return {
-        title: `The ${nextStreet}: ${STREET_CARDS[nextStreet]} card${STREET_CARDS[nextStreet] > 1 ? "s" : ""}`,
+        title: `${nextStreet[0].toUpperCase() + nextStreet.slice(1)} · ${STREET_CARDS[nextStreet]} card${STREET_CARDS[nextStreet] > 1 ? "s" : ""}`,
         count: STREET_CARDS[nextStreet],
         initial: [],
         used: [...game.hero, ...game.board],
       };
     if (picker?.kind === "board" && game.board.length)
-      return { title: "Fix the shared cards", count: game.board.length, initial: game.board, used: game.hero };
+      return { title: "Edit shared cards", count: game.board.length, initial: game.board, used: game.hero };
     return null;
   })();
 
   return (
+    <MoneyProvider value={fmt}>
     <main className="mx-auto flex h-[100dvh] max-w-[520px] flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-4">
         <button
@@ -178,15 +187,17 @@ export function App() {
             {game.phase === "complete" ? `Hand ${game.handNo} over` : STREET_PLAIN[game.street]}
           </div>
           <div className="num text-[11px] text-text-3">
-            Hand {game.handNo} · Blinds {game.config.sb}/{game.config.bb}
+            Hand {game.handNo} · Blinds {m(game.config.sb)}/{m(game.config.bb)}
           </div>
         </div>
         <button
-          onClick={() => setInfo("help")}
-          className="press flex h-8 items-center gap-1 rounded-[7px] border border-rule px-2.5 text-[12px] text-text-2"
+          onClick={() => setInfo("menu")}
+          className="press flex h-8 items-center gap-1.5 rounded-[7px] border border-rule px-2.5 text-[12px] text-text-2"
         >
-          <span className="flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px]">?</span>
-          Help
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+            <path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          Menu
         </button>
       </header>
 
@@ -209,7 +220,7 @@ export function App() {
         data={analysis.data}
         loading={analysis.loading}
         error={analysis.error}
-        showAdvice={showAdvice}
+        showAdvice={showAdvice && !heroToAct}
         onCardsTap={() => setPicker({ kind: "hero" })}
         onExplain={() => setInfo("explain")}
       />
@@ -217,7 +228,8 @@ export function App() {
       <ActionDock
         game={game}
         canUndo={past.length > 0}
-        suggestion={showAdvice && analysis.data ? analysis.data.advice.action : null}
+        advice={showAdvice && analysis.data ? analysis.data.advice : null}
+        adviceReady={!analysis.loading && !analysis.error}
         onAct={(a: ActionInput) => commit((g) => act(g, a))}
         onShortcut={(mode) => commit((g) => runUntilHero(g, mode))}
         onUndo={undo}
@@ -246,16 +258,16 @@ export function App() {
       {legal && (
         <NumberPad
           open={sizing}
-          title={`How much did ${legal.seat === hero ? "you" : seatLabel(legal.seat, hero)} ${legal.isBet ? "bet" : "raise to"}?`}
+          title={`${legal.seat === hero ? "Your" : `${seatLabel(legal.seat, hero)}'s`} ${legal.isBet ? "bet" : "raise"}`}
           initial={legal.minTo}
           min={legal.minTo}
           max={legal.maxTo}
           quick={[
-            { label: `Smallest ${legal.minTo}`, value: legal.minTo },
-            { label: `Pot ${potTotal(game)}`, value: Math.max(legal.minTo, potTotal(game)) },
-            { label: `All-in ${legal.maxTo}`, value: legal.maxTo },
+            { label: `Min ${m(legal.minTo)}`, value: legal.minTo },
+            { label: `Pot ${m(potTotal(game))}`, value: Math.min(legal.maxTo, Math.max(legal.minTo, potTotal(game))) },
+            { label: `All-in ${m(legal.maxTo)}`, value: legal.maxTo },
           ]}
-          confirmLabel={(v) => `${legal.isBet ? "Bet" : "Raise to"} ${v}`}
+          confirmLabel={(v) => `${legal.isBet ? "Bet" : "Raise to"} ${m(v)}`}
           onClose={() => setSizing(false)}
           onConfirm={(v) => {
             setSizing(false);
@@ -267,13 +279,16 @@ export function App() {
       {stackSeat !== null && (
         <NumberPad
           open
-          title={`${stackSeat === hero ? "Your" : `${seatLabel(stackSeat, hero)}'s`} chips`}
+          title={`${stackSeat === hero ? "Your" : `${seatLabel(stackSeat, hero)}'s`} money`}
           initial={game.players[stackSeat].stack}
           quick={[
-            { label: `Starting ${game.config.startStack}`, value: game.config.startStack },
-            { label: "Out of chips", value: 0 },
+            {
+              label: `Buy-in ${m(game.config.startStacks?.[stackSeat] ?? game.config.startStack)}`,
+              value: game.config.startStacks?.[stackSeat] ?? game.config.startStack,
+            },
+            { label: "Out · 0", value: 0 },
           ]}
-          confirmLabel={(v) => `Set to ${v} chips`}
+          confirmLabel={(v) => `Set to ${m(v)}`}
           onClose={() => setStackSeat(null)}
           onConfirm={(v) => {
             const s = stackSeat;
@@ -284,6 +299,33 @@ export function App() {
       )}
 
       <HelpSheet open={info === "help"} onClose={() => setInfo(null)} />
+      <MenuSheet
+        open={info === "menu"}
+        onClose={() => setInfo(null)}
+        heroStack={game.players[hero].stack}
+        sb={game.config.sb}
+        bb={game.config.bb}
+        onEditMoney={() => {
+          setInfo(null);
+          setStackSeat(hero);
+        }}
+        onEditBlinds={() => setInfo("blinds")}
+        onHelp={() => setInfo("help")}
+        onHome={() => {
+          setInfo(null);
+          setOnHome(true);
+        }}
+      />
+      <BlindsSheet
+        open={info === "blinds"}
+        onClose={() => setInfo(null)}
+        sb={game.config.sb}
+        bb={game.config.bb}
+        onSave={(sb, bb) => {
+          setInfo(null);
+          commit((g) => setBlinds(g, sb, bb));
+        }}
+      />
       <ExplainSheet
         open={info === "explain"}
         onClose={() => setInfo(null)}
@@ -292,5 +334,6 @@ export function App() {
         opponents={opponents}
       />
     </main>
+    </MoneyProvider>
   );
 }

@@ -13,6 +13,15 @@ export interface Config {
   sb: number;
   bb: number;
   startStack: number;
+  /**
+   * Amounts are whole numbers of the smallest money unit. With a currency,
+   * unit = 100 (cents), so $0.25 is stored as 25. Chips-only games use 1.
+   */
+  unit?: number;
+  /** Currency symbol shown before amounts ("$", "€", …); "" for plain chips. */
+  currency?: string;
+  /** Per-seat starting amount, when players bought in for different sums. */
+  startStacks?: number[];
 }
 
 export interface Player {
@@ -61,6 +70,8 @@ export interface Game {
   log: LogEntry[];
   pots: Pot[];
   result: string | null;
+  /** Amount each winner collected, for display. */
+  payouts?: { seat: number; amount: number }[];
 }
 
 export const NEXT_STREET: Record<Street, Street | null> = {
@@ -180,7 +191,7 @@ export function computePots(g: Game): Pot[] {
 export function createGame(config: Config, button?: number): Game {
   const players: Player[] = Array.from({ length: config.numPlayers }, (_, seat) => ({
     seat,
-    stack: config.startStack,
+    stack: config.startStacks?.[seat] ?? config.startStack,
     bet: 0,
     committed: 0,
     folded: false,
@@ -230,6 +241,7 @@ export function startHand(prev: Game, moveButton = true): Game {
   g.log = [];
   g.pots = [];
   g.result = null;
+  g.payouts = [];
 
   const dealt = g.players.filter(dealtIn);
   if (dealt.length < 2) {
@@ -272,6 +284,7 @@ function awardUncontested(g: Game): Game {
   g.phase = "complete";
   g.toAct = null;
   g.result = winsText(g, winner.seat, total);
+  g.payouts = [{ seat: winner.seat, amount: total }];
   return g;
 }
 
@@ -328,6 +341,7 @@ function maybeFinish(g: Game): Game {
     g.result = Object.entries(won)
       .map(([seat, amt]) => winsText(g, Number(seat), amt))
       .join(" · ");
+    g.payouts = Object.entries(won).map(([seat, amount]) => ({ seat: Number(seat), amount }));
   }
   return g;
 }
@@ -449,6 +463,13 @@ export function setHeroCards(prev: Game, cards: Card[]): Game {
 export function setBoard(prev: Game, cards: Card[]): Game {
   const g = clone(prev);
   g.board = cards.slice(0, 5);
+  return g;
+}
+
+/** Change the blinds; takes effect from the next hand. */
+export function setBlinds(prev: Game, sb: number, bb: number): Game {
+  const g = clone(prev);
+  g.config = { ...g.config, sb: Math.max(0, Math.round(sb)), bb: Math.max(1, Math.round(bb)) };
   return g;
 }
 

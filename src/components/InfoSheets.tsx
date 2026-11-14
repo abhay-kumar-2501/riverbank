@@ -3,12 +3,13 @@
 import { GLOSSARY, seatLabel } from "@/lib/copy";
 import type { AnalyzeResponse } from "@/lib/useAnalysis";
 import { ADVICE_TONE, pct, signed } from "./HeroHud";
+import { useMoney } from "@/lib/money";
 import { Sheet } from "./Sheet";
 
 /** Plain-English glossary of every term the app uses. */
 export function HelpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <Sheet open={open} onClose={onClose} title="Poker words, in plain English">
+    <Sheet open={open} onClose={onClose} title="Poker terms, plainly">
       <dl className="max-h-[60dvh] space-y-3 overflow-y-auto pb-2 pr-1">
         {GLOSSARY.map((g) => (
           <div key={g.term} className="border-b border-rule pb-3 last:border-0">
@@ -35,6 +36,7 @@ export function ExplainSheet({
   hero: number;
   opponents: number;
 }) {
+  const m = useMoney();
   if (!data) return null;
   const ranged = data.equityVsRandom != null;
   const reads = (data.reads ?? []).filter((r) => r.summary && !/^(no action|hasn.t acted)/i.test(r.summary));
@@ -54,39 +56,39 @@ export function ExplainSheet({
             value={pct(data.equity)}
             note={
               ranged
-                ? `Against random cards it would be ${pct(data.equityVsRandom)}. Their bets suggest stronger hands.`
-                : `Against ${opponents} ${opponents === 1 ? "player" : "players"} holding any cards.`
+                ? `Vs random cards: ${pct(data.equityVsRandom)} · their bets suggest strength`
+                : `Vs ${opponents} ${opponents === 1 ? "player" : "players"}, any cards`
             }
           />
-          <Fact label="Your hand right now" value={data.handName} note="The best hand you can make so far." small />
+          <Fact label="Your hand right now" value={data.handName} note="Best hand so far" small />
           <Fact
             label="Break-even"
             value={pct(data.potOdds)}
             note={
               data.potOdds == null
-                ? "Nothing to call, so there's no price to beat."
-                : "Calling pays off over time if your chance to win is higher than this."
+                ? "Nothing to call"
+                : "Win more often than this and a call pays"
             }
           />
           <Fact
             label="Calling earns"
-            value={data.callEv == null ? "—" : `${signed(data.callEv)} chips`}
-            note="Average chips won or lost by calling, ignoring later bets."
+            value={data.callEv == null ? "—" : signed(data.callEv, m)}
+            note="Average gain or loss from a call"
           />
           {data.outs && (
             <Fact
               label="Helpful cards"
               value={`${data.outs.total} cards`}
-              note={`${pct(data.outs.nextCard)} chance the next card improves your hand${
-                data.outs.byRiver !== data.outs.nextCard ? `, ${pct(data.outs.byRiver)} by the last card` : ""
-              }.`}
+              note={`${pct(data.outs.nextCard)} on the next card${
+                data.outs.byRiver !== data.outs.nextCard ? ` · ${pct(data.outs.byRiver)} by the last card` : ""
+              }`}
             />
           )}
         </div>
 
         {reads.length > 0 && (
           <div className="mt-4">
-            <div className="cap mb-1.5">What their actions suggest</div>
+            <div className="cap mb-1.5">What their bets suggest</div>
             <ul className="space-y-1.5">
               {reads.map((r) => (
                 <li key={r.seat} className="flex items-start justify-between gap-3 rounded-[8px] border border-rule bg-ink-2 px-3 py-2">
@@ -104,7 +106,7 @@ export function ExplainSheet({
         )}
 
         <p className="mt-4 text-[11px] leading-relaxed text-text-3">
-          A guide for learning, not a guarantee. It can&apos;t see bluffs or how a player usually plays.
+          A learning guide, not a guarantee · can&apos;t see bluffs
         </p>
       </div>
     </Sheet>

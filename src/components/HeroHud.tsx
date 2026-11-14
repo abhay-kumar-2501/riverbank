@@ -2,6 +2,8 @@
 
 import type { Card } from "@/lib/poker/cards";
 import type { AnalyzeResponse } from "@/lib/useAnalysis";
+import { useMoney } from "@/lib/money";
+import { CardBack } from "./Ornaments";
 import { PlayingCard } from "./PlayingCard";
 
 export const pct = (x: number | null | undefined, d = 0) => (x == null ? "—" : `${(x * 100).toFixed(d)}%`);
@@ -14,7 +16,8 @@ export const ADVICE_TONE: Record<string, string> = {
   raise: "border-brass/60 bg-brass-dim text-brass",
 };
 
-export const signed = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(Math.round(x))}`;
+export const signed = (x: number, m: (n: number) => string = String) =>
+  `${x >= 0 ? "+" : "−"}${m(Math.abs(Math.round(x)))}`;
 
 /** Your cards, your chance to win, and what to do. Tap the numbers for the why. */
 export function HeroHud({
@@ -39,24 +42,34 @@ export function HeroHud({
   onExplain: () => void;
 }) {
   const ready = hero.length === 2;
+  const m = useMoney();
   return (
     <div className="flex items-stretch gap-3 border-y border-rule bg-ink-1 px-4 py-2.5">
       <button onClick={onCardsTap} className="press flex shrink-0 gap-1 rounded-[6px]" aria-label="Enter your two cards">
-        <PlayingCard card={hero[0]} size="lg" dim={folded} placeholder="+" />
-        <PlayingCard card={hero[1]} size="lg" dim={folded} placeholder="+" />
+        {hero.length === 2 ? (
+          <>
+            <PlayingCard card={hero[0]} size="lg" dim={folded} />
+            <PlayingCard card={hero[1]} size="lg" dim={folded} />
+          </>
+        ) : (
+          <>
+            <CardBack w={50} h={70} />
+            <CardBack w={50} h={70} label="+" />
+          </>
+        )}
       </button>
 
       {!ready ? (
         <button onClick={onCardsTap} className="flex flex-1 flex-col justify-center text-left">
           <span className="text-[14px] font-medium text-text">Add your 2 cards</span>
           <span className="mt-0.5 text-[12px] leading-snug text-text-3">
-            Tap here to type or scan them. Then you&apos;ll see your chance to win.
+            Tap to type or scan · unlocks your odds
           </span>
         </button>
       ) : folded ? (
         <div className="flex flex-1 flex-col justify-center">
           <span className="text-[14px] font-medium text-text-2">You folded</span>
-          <span className="mt-0.5 text-[12px] text-text-3">Keep recording so the next hand starts right.</span>
+          <span className="mt-0.5 text-[12px] text-text-3">Still tracking the hand</span>
         </div>
       ) : (
         <button onClick={onExplain} className="flex min-w-0 flex-1 flex-col justify-between text-left" aria-label="Explain these numbers">
@@ -85,11 +98,11 @@ export function HeroHud({
           </div>
           <div className="mt-1 truncate text-[12px] text-text-2">
             {error ? (
-              <span className="text-neg">Couldn&apos;t calculate: {error}</span>
+              <span className="text-neg">Odds unavailable · {error}</span>
             ) : (
               <>
                 {data?.handName ?? "Calculating…"}
-                {data && <span className="text-text-3"> · tap for why</span>}
+                {data && <span className="text-text-3"> · Why?</span>}
               </>
             )}
           </div>
@@ -97,7 +110,7 @@ export function HeroHud({
             <Stat label="Break-even" value={pct(data?.potOdds)} />
             <Stat
               label="Calling earns"
-              value={data?.callEv == null ? "—" : signed(data.callEv)}
+              value={data?.callEv == null ? "—" : signed(data.callEv, m)}
               tone={data?.callEv == null ? "" : data.callEv >= 0 ? "text-pos" : "text-neg"}
             />
             <Stat label="Helpful cards" value={data?.outs ? String(data.outs.total) : "—"} />

@@ -1,8 +1,10 @@
 "use client";
 
 import { actionPlain, seatBadge, seatLabel } from "@/lib/copy";
+import { useMoney } from "@/lib/money";
 import { type Game, positions, potTotal } from "@/lib/poker/game";
 import { seatPoint, towardCenter } from "@/lib/seatLayout";
+import { Chip } from "./Ornaments";
 import { PlayingCard } from "./PlayingCard";
 
 /**
@@ -26,6 +28,7 @@ export function TableView({
   const pos = positions(game);
   const pot = potTotal(game);
   const dense = n >= 8;
+  const m = useMoney();
 
   return (
     <div className="relative h-full w-full">
@@ -34,7 +37,7 @@ export function TableView({
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
         <div className="text-center">
           <div className="cap">Pot</div>
-          <div className="num text-[22px] font-medium leading-tight text-text">{pot}</div>
+          <div className="num text-[22px] font-medium leading-tight text-text">{m(pot)}</div>
         </div>
         <button onClick={onBoardTap} className="flex gap-1" aria-label="Shared cards. Tap to change">
           {Array.from({ length: 5 }, (_, i) => (
@@ -45,11 +48,11 @@ export function TableView({
 
       {game.players.map((p) => {
         const pt = seatPoint(p.seat, hero, n, 42, 41);
-        const betPt = towardCenter(p.seat, hero, n, 0.7, 42, 41);
+        const betPt = towardCenter(p.seat, hero, n, 0.62, 42, 41);
         const isHero = p.seat === hero;
         const isTurn = game.toAct === p.seat && game.phase === "betting";
         const badge = seatBadge(pos[p.seat]);
-        const said = p.out ? "Sitting out" : p.allIn && !p.lastAction ? "All-in" : actionPlain(p.lastAction);
+        const said = p.out ? "Sitting out" : p.allIn && !p.lastAction ? "All-in" : actionPlain(p.lastAction, m);
         return (
           <div key={p.seat}>
             <button
@@ -66,7 +69,7 @@ export function TableView({
                 </span>
                 {badge && (
                   <span
-                    className={`absolute -right-1.5 -top-2 rounded-[4px] px-1 text-[9px] font-bold leading-[15px] ${
+                    className={`absolute -top-2 ${pt.x < 45 ? "-left-1.5" : "-right-1.5"} rounded-[4px] px-1 text-[9px] font-bold leading-[15px] ${
                       badge === "D" ? "bg-text text-ink-0" : "border border-rule-strong bg-ink-0 text-text-2"
                     }`}
                   >
@@ -75,7 +78,7 @@ export function TableView({
                 )}
               </div>
               <div className={`num text-[13px] leading-tight ${p.allIn ? "text-brass" : "text-text-2"}`}>
-                {p.out ? "—" : p.stack}
+                {p.out ? "—" : m(p.stack)}
               </div>
               <div className={`w-full truncate text-left text-[10px] leading-tight ${tone(p.lastAction)}`}>
                 {said ?? " "}
@@ -88,10 +91,11 @@ export function TableView({
             </button>
             {p.bet > 0 && (
               <div
-                className="num pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-rule-strong bg-ink-0/90 px-1.5 text-[11px] leading-[18px] text-text"
+                className="num pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-rule-strong bg-ink-0/90 py-px pl-px pr-1.5 text-[11px] leading-[16px] text-text"
                 style={{ left: `${betPt.x}%`, top: `${betPt.y}%` }}
               >
-                {p.bet}
+                <Chip size={16} />
+                {m(p.bet)}
               </div>
             )}
           </div>

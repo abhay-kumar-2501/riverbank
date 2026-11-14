@@ -104,7 +104,7 @@ export function CardPicker({
           </button>
         ))}
         <span className="ml-2 text-[11px] text-text-3">
-          {cards.length < count ? (rank || suit ? "Now tap the " + (rank ? "suit" : "number") : "Tap the number, then the suit") : "Tap a card to remove it"}
+          {cards.length < count ? (rank || suit ? "Now the " + (rank ? "suit" : "number") : "Number, then suit") : "Tap a card to remove"}
         </span>
       </div>
 
