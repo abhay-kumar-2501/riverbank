@@ -33,11 +33,12 @@ describe("reading opponents", () => {
       { seat: 0, street: "preflop", type: "fold", to: 0 },
       { seat: 1, street: "preflop", type: "fold", to: 1 },
     ];
-    const reads = readOpponents(history, 0);
+    const reads = readOpponents(history, 0).reads;
     const bySeat = Object.fromEntries(reads.map((r) => [r.seat, r]));
     expect(bySeat[3].preflopTop).toBe(0.18);
-    expect(bySeat[4].preflopTop).toBe(0.22);
-    expect(bySeat[5].preflopTop).toBe(0.06);
+    expect(bySeat[4].preflopTop).toBeCloseTo(0.18 * 0.6);
+    expect(bySeat[4].excludeTop).toBeCloseTo(0.054);
+    expect(bySeat[5].preflopTop).toBeCloseTo(0.054);
     expect(bySeat[5].preflopLabel).toBe("Re-raised before the flop");
     expect(bySeat[2].preflopTop).toBe(1); // big blind hasn't acted yet
     expect(bySeat[1]).toBeUndefined(); // folded
@@ -49,7 +50,7 @@ describe("reading opponents", () => {
       { seat: 0, street: "preflop", type: "raise", to: 6 },
       { seat: 3, street: "preflop", type: "raise", to: 18 },
     ];
-    expect(readOpponents(history, 0).find((r) => r.seat === 3)!.preflopLabel).toBe("Re-raised before the flop");
+    expect(readOpponents(history, 0).reads.find((r) => r.seat === 3)!.preflopLabel).toBe("Re-raised before the flop");
   });
 
   it("keeps the strongest action per postflop street", () => {
@@ -59,8 +60,9 @@ describe("reading opponents", () => {
       { seat: 3, street: "flop", type: "check", to: 0 },
       { seat: 3, street: "flop", type: "raise", to: 30 },
     ];
-    const r = readOpponents(history, 0).find((x) => x.seat === 3)!;
-    expect(r.streets).toEqual([{ street: "flop", action: "raise" }]);
+    const r = readOpponents(history, 0).reads.find((x) => x.seat === 3)!;
+    // Pot before the flop is 5 (blinds 1 + 2, call 2); raising to 30 is 6× the pot.
+    expect(r.streets).toEqual([{ street: "flop", action: "raise", size: 6 }]);
   });
 });
 
@@ -98,7 +100,7 @@ describe("postflop classes", () => {
 
 describe("weighted ranges", () => {
   it("a 3-bet range is about 6% of hands and excludes trash", () => {
-    const read = { seat: 3, preflopTop: 0.06, preflopLabel: "3-bet", streets: [] };
+    const read = { seat: 3, preflopTop: 0.06, excludeTop: 0, preflopLabel: "3-bet", streets: [] };
     const r = buildRange(read, [], [])!;
     expect(r.share).toBeGreaterThan(0.06);
     expect(r.share).toBeLessThan(0.08);
@@ -111,13 +113,13 @@ describe("weighted ranges", () => {
 
   it("a raise on the flop shifts weight toward strong hands", () => {
     const board = h("Kh 9d 4c");
-    const checked = buildRange({ seat: 3, preflopTop: 1, preflopLabel: "", streets: [{ street: "flop", action: "check" }] }, board, [])!;
-    const raised = buildRange({ seat: 3, preflopTop: 1, preflopLabel: "", streets: [{ street: "flop", action: "raise" }] }, board, [])!;
+    const checked = buildRange({ seat: 3, preflopTop: 1, excludeTop: 0, preflopLabel: "", streets: [{ street: "flop", action: "check", size: 0 }] }, board, [])!;
+    const raised = buildRange({ seat: 3, preflopTop: 1, excludeTop: 0, preflopLabel: "", streets: [{ street: "flop", action: "raise", size: 0.7 }] }, board, [])!;
     expect(raised.share).toBeLessThan(checked.share);
   });
 
   it("removes combos that use the hero's or board's cards", () => {
-    const r = buildRange({ seat: 3, preflopTop: 1, preflopLabel: "", streets: [] }, h("Kh 9d 4c"), h("As Ad"))!;
+    const r = buildRange({ seat: 3, preflopTop: 1, excludeTop: 0, preflopLabel: "", streets: [] }, h("Kh 9d 4c"), h("As Ad"))!;
     const blocked = new Set(ints("As Ad Kh 9d 4c"));
     expect([...r.c1, ...r.c2].some((c) => blocked.has(c))).toBe(false);
   });
@@ -125,7 +127,7 @@ describe("weighted ranges", () => {
 
 describe("equity against ranges", () => {
   it("AKo does worse against a 3-bet range than against a random hand", () => {
-    const tight = buildRange({ seat: 3, preflopTop: 0.06, preflopLabel: "3-bet", streets: [] }, [], h("As Kd"))!;
+    const tight = buildRange({ seat: 3, preflopTop: 0.06, excludeTop: 0, preflopLabel: "3-bet", streets: [] }, [], h("As Kd"))!;
     const vsRange = calculateEquity(h("As Kd"), [], 1, { ranges: [tight], iterations: 30000, timeBudgetMs: 5000 });
     const vsRandom = calculateEquity(h("As Kd"), [], 1, { iterations: 30000, timeBudgetMs: 5000 });
     expect(vsRandom.equity).toBeGreaterThan(0.62);
@@ -135,13 +137,13 @@ describe("equity against ranges", () => {
 
   it("the nuts still wins every time against any range", () => {
     const board = h("Qh Jh Th 2c 3d");
-    const read = { seat: 3, preflopTop: 0.18, preflopLabel: "", streets: [{ street: "river" as const, action: "raise" as const }] };
+    const read = { seat: 3, preflopTop: 0.18, excludeTop: 0, preflopLabel: "", streets: [{ street: "river" as const, action: "raise" as const, size: 1 }] };
     const r = buildRange(read, board, h("Ah Kh"))!;
     expect(calculateEquity(h("Ah Kh"), board, 1, { ranges: [r], iterations: 5000 }).equity).toBe(1);
   });
 
   it("mixes ranged and random opponents", () => {
-    const tight = buildRange({ seat: 3, preflopTop: 0.03, preflopLabel: "", streets: [] }, [], h("Qs Qd"))!;
+    const tight = buildRange({ seat: 3, preflopTop: 0.03, excludeTop: 0, preflopLabel: "", streets: [] }, [], h("Qs Qd"))!;
     const r = calculateEquity(h("Qs Qd"), [], 3, { ranges: [tight], iterations: 10000, timeBudgetMs: 5000 });
     expect(r.iterations).toBeGreaterThan(9000);
     expect(r.equity).toBeGreaterThan(0.15);
@@ -180,7 +182,7 @@ describe("analyze with history", () => {
     expect(r.reads).toHaveLength(1);
     expect(r.reads[0].seat).toBe(2);
     expect(r.reads[0].summary).toBe("Called a raise · checked on the flop · checked on the turn · raised on the river");
-    expect(r.advice.reason).toMatch(/^Based on how they've bet so far: /);
+    expect(r.advice.reason).toMatch(/^Given their bets · /);
   });
 
   it("matches the random-hand result without history", () => {

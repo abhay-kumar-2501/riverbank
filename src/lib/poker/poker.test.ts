@@ -209,22 +209,65 @@ describe("analyze + API", () => {
 
 describe("beginner-friendly wording", () => {
   const JARGON = /\b(equity|fair share|value|ranges?|implied|pot odds|ev|3-bet|4-bet|limp(ed)?)\b/i;
+  const LABELS = ["Raise", "Call", "Fold", "Check", "Bet", "All-in"];
   const streets = ["preflop", "flop", "turn", "river"] as const;
   const boards = { preflop: [], flop: h("2c 7d 9s"), turn: h("2c 7d 9s Jh"), river: h("2c 7d 9s Jh 3c") };
 
-  it("uses short labels and plain reasons in every kind of spot", () => {
+  /** Short calm phrases: no jargon, no sentence-ending period, no "so raise", about 60 characters. */
+  function expectPhrase(label: string, reason: string) {
+    expect(LABELS).toContain(label);
+    const body = reason.replace(/^Given their bets · /, "");
+    expect(body).not.toMatch(JARGON);
+    expect(body).not.toMatch(/[.!]$/);
+    expect(body).not.toMatch(/[.!] /);
+    expect(body).not.toMatch(/\bso (raise|call|fold|check|bet)\b/i);
+    expect(body.length).toBeLessThanOrEqual(64);
+  }
+
+  it("fallback advice uses short labels and phrases in every kind of spot", () => {
     const seen = new Set<string>();
     for (const street of streets)
       for (const equity of [0.05, 0.2, 0.35, 0.5, 0.65, 0.9])
         for (const opponents of [1, 3, 8])
           for (const [pot, toCall, heroStack] of [[30, 0, 500], [30, 10, 500], [30, 10, 12], [100, 80, 120], [600, 0, 50]]) {
             const a = adviseAction(equity, { hero: h("Ah Kh"), board: boards[street], opponents, pot, toCall, heroStack }, street);
-            expect(a.label.split(" ").length).toBeLessThanOrEqual(2);
-            expect(["Raise", "Call", "Fold", "Check", "Bet", "All-in"]).toContain(a.label);
-            expect(a.reason).not.toMatch(JARGON);
-            expect(a.reason.split(/(?<=[.!?])\s+/).length).toBeLessThanOrEqual(2);
+            expectPhrase(a.label, a.reason);
             seen.add(a.action);
           }
     expect([...seen].sort()).toEqual(["bet", "call", "check", "fold", "raise"]);
+  });
+
+  it("position and expected-value advice uses phrases too", () => {
+    const P = (seat: number, street: "preflop" | "flop" | "turn" | "river", type: "post" | "fold" | "check" | "call" | "bet" | "raise", to: number) => ({ seat, street, type, to });
+    const table = { buttonSeat: 5, liveSeats: [0, 1, 2, 3, 4, 5] };
+    const blinds = [P(0, "preflop", "post", 1), P(1, "preflop", "post", 2)];
+    const seen = new Set<string>();
+    for (const hero of ["As Ah", "Kd Tc", "7h 2d", "Ah Qh", "9s 8s"]) {
+      // Preflop: unopened, facing a raise, facing a re-raise, big blind option.
+      const spots = [
+        { heroSeat: 2, history: blinds, toCall: 2, pot: 3 },
+        { heroSeat: 5, history: [...blinds, P(2, "preflop", "raise", 6)], toCall: 6, pot: 9 },
+        { heroSeat: 2, history: [...blinds, P(2, "preflop", "raise", 6), P(5, "preflop", "raise", 18)], toCall: 12, pot: 27 },
+        { heroSeat: 1, history: [...blinds, P(2, "preflop", "call", 2), P(0, "preflop", "call", 2)], toCall: 0, pot: 6 },
+      ];
+      for (const s of spots) {
+        const r = analyze({ hero: h(hero), board: [], opponents: 5, heroStack: 200, ...table, ...s });
+        expectPhrase(r.advice.label, r.advice.reason);
+        seen.add(r.advice.action);
+      }
+      // Flop and river, checked to the hero or facing a bet.
+      const flopHistory = [...blinds, P(5, "preflop", "raise", 6), P(0, "preflop", "fold", 0), P(1, "preflop", "call", 6)];
+      for (const [board, extra, toCall, pot] of [
+        [h("Kc 7d 2s"), [P(1, "flop", "check", 0)], 0, 13],
+        [h("Kc 7d 2s"), [P(1, "flop", "bet", 10)], 10, 23],
+        [h("Kc 7d 2s 9h Jd"), [P(1, "flop", "check", 0), P(5, "flop", "check", 0), P(1, "turn", "check", 0), P(5, "turn", "check", 0), P(1, "river", "bet", 13)], 13, 26],
+      ] as const) {
+        if (h(hero).some((c) => board.includes(c))) continue;
+        const r = analyze({ hero: h(hero), board: [...board], opponents: 1, heroStack: 194, heroSeat: 5, history: [...flopHistory, ...extra], toCall, pot, ...table });
+        expectPhrase(r.advice.label, r.advice.reason);
+        seen.add(r.advice.action);
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(4);
   });
 });

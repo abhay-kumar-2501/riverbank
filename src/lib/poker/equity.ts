@@ -10,6 +10,10 @@ export interface EquityResult {
   iterations: number;
   /** Probability of finishing with each hand category (index = category). */
   finalHandOdds: number[];
+  /** 95% margin of error on `equity` (0 when every possibility was counted). */
+  margin: number;
+  /** True when every possibility was counted instead of sampled. */
+  exact: boolean;
 }
 
 /**
@@ -64,6 +68,7 @@ export function calculateEquity(
   let wins = 0;
   let ties = 0;
   let equitySum = 0;
+  let equitySq = 0;
   let valid = 0;
 
   for (let it = 0; it < maxIterations; it++) {
@@ -129,19 +134,95 @@ export function calculateEquity(
       if (tiedWith === 0) {
         wins++;
         equitySum += 1;
+        equitySq += 1;
       } else {
         ties++;
-        equitySum += 1 / (tiedWith + 1);
+        const share = 1 / (tiedWith + 1);
+        equitySum += share;
+        equitySq += share * share;
       }
     }
   }
 
   if (valid === 0) throw new Error("Opponent ranges could not be dealt together");
+  const mean = equitySum / valid;
+  const variance = Math.max(0, equitySq / valid - mean * mean);
   return {
-    equity: equitySum / valid,
+    equity: mean,
     win: wins / valid,
     tie: ties / valid,
     iterations: valid,
     finalHandOdds: finalHandOdds.map((n) => n / valid),
+    margin: 1.96 * Math.sqrt(variance / valid),
+    exact: false,
+  };
+}
+
+/**
+ * Exact equity against one opponent once the turn or river is out: every
+ * opponent hand (weighted by `range`, or all hands equally when null) and
+ * every river card is checked, so there is no sampling error.
+ */
+export function exactEquityHeadsUp(hero: Card[], board: Card[], range: WeightedRange | null): EquityResult {
+  if (hero.length !== 2 || board.length < 4) throw new Error("Exact equity needs 2 hole cards and 4-5 board cards");
+  const heroI = hero.map(cardToInt);
+  const boardI = board.map(cardToInt);
+  const known = new Set([...heroI, ...boardI]);
+
+  const opp: [number, number, number][] = [];
+  if (range) {
+    for (let i = 0; i < range.cum.length; i++) {
+      const a = range.c1[i];
+      const b = range.c2[i];
+      if (known.has(a) || known.has(b)) continue;
+      opp.push([a, b, i === 0 ? range.cum[0] : range.cum[i] - range.cum[i - 1]]);
+    }
+  } else {
+    for (let a = 0; a < 52; a++)
+      for (let b = a + 1; b < 52; b++) if (!known.has(a) && !known.has(b)) opp.push([a, b, 1]);
+  }
+
+  const heroHand = new Int32Array(7);
+  const oppHand = new Int32Array(7);
+  heroHand[0] = heroI[0];
+  heroHand[1] = heroI[1];
+  for (let i = 0; i < boardI.length; i++) {
+    heroHand[2 + i] = boardI[i];
+    oppHand[2 + i] = boardI[i];
+  }
+  const rivers = board.length === 4 ? [...Array(52).keys()].filter((c) => !known.has(c)) : [-1];
+  const finalHandOdds = new Array(9).fill(0);
+
+  let total = 0;
+  let wins = 0;
+  let ties = 0;
+  let count = 0;
+  for (const [a, b, w] of opp) {
+    oppHand[0] = a;
+    oppHand[1] = b;
+    for (const r of rivers) {
+      if (r === a || r === b) continue;
+      if (r >= 0) {
+        heroHand[6] = r;
+        oppHand[6] = r;
+      }
+      const hs = evaluateInts(heroHand, 7);
+      const os = evaluateInts(oppHand, 7);
+      total += w;
+      finalHandOdds[categoryOf(hs)] += w;
+      if (hs > os) wins += w;
+      else if (hs === os) ties += w;
+      count++;
+    }
+  }
+  if (total === 0) throw new Error("No opponent hands left to compare against");
+  return {
+    equity: (wins + ties / 2) / total,
+    win: wins / total,
+    tie: ties / total,
+    iterations: count,
+    finalHandOdds: finalHandOdds.map((n) => n / total),
+    margin: 0,
+    exact: true,
   };
 }

@@ -3,13 +3,12 @@ import { categoryOf, evaluateInts } from "./evaluator";
 import { HAND_CLASS_RANKING } from "./handRanks";
 
 /**
- * Turns what each opponent did this hand into a weighted range: which
- * hole-card combos they plausibly hold, and how likely each one is.
+ * Bayesian opponent model (see docs/strategy-model.md §2).
  *
- * Preflop actions set a "top X% of hands" range. Each later street's
- * action re-weights those combos by how well they connect with the board
- * (strong hands bet and raise more; air checks or folds more, but still
- * bluffs sometimes). Learning-grade guesses, not a solver.
+ * Prior: a preflop "top X% of hands" range that depends on the action, the
+ * seat, and (optionally) the player's observed tendencies.
+ * Likelihood: each postflop action re-weights hands by how well they
+ * connect with the board and by the bet size (big bets are polarized).
  */
 
 export type Street = "preflop" | "flop" | "turn" | "river";
@@ -24,15 +23,41 @@ export interface HistoryEntry {
   to: number;
 }
 
-type PostAction = "check" | "call" | "bet" | "raise";
+/** Seats at the table, so positions can be worked out. */
+export interface TableContext {
+  buttonSeat: number;
+  /** Seats dealt into this hand, in any order. */
+  liveSeats: number[];
+}
+
+/** Session counts for one player (hands dealt, voluntarily played, raised preflop). */
+export interface PlayerStat {
+  seat: number;
+  hands: number;
+  vpip: number;
+  pfr: number;
+}
+
+export type PostAction = "check" | "call" | "bet" | "raise";
+
+export interface StreetRead {
+  street: Exclude<Street, "preflop">;
+  action: PostAction;
+  /**
+   * Bet size as a fraction of the pot: for bet/raise the size they chose;
+   * for call the size they faced. 0 for check.
+   */
+  size: number;
+}
 
 export interface OpponentRead {
   seat: number;
   /** Fraction of starting hands their preflop action allows (1 = any two cards). */
   preflopTop: number;
+  /** The best hands in this fraction usually would have re-raised: kept at low weight. */
+  excludeTop: number;
   preflopLabel: string;
-  /** Strongest action they took on each postflop street they played. */
-  streets: { street: Exclude<Street, "preflop">; action: PostAction }[];
+  streets: StreetRead[];
 }
 
 export interface WeightedRange {
@@ -46,14 +71,17 @@ export interface WeightedRange {
 }
 
 const BOARD_SIZE = { flop: 3, turn: 4, river: 5 } as const;
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
-// ─────────────────────────── preflop ranges ───────────────────────────
+// ─────────────────────────── hand percentiles ───────────────────────────
 
 interface Combo {
   c1: number;
   c2: number;
   /** Fraction of all 1326 combos that rank above this combo's class. */
   start: number;
+  /** Fraction at the middle of this combo's class (its percentile). */
+  mid: number;
 }
 
 const ALL_COMBOS: Combo[] = (() => {
@@ -71,98 +99,312 @@ const ALL_COMBOS: Combo[] = (() => {
         combos.push([r1 * 4 + s1, r2 * 4 + s2]);
       }
     }
-    for (const [c1, c2] of combos) out.push({ c1, c2, start: before / 1326 });
+    const start = before / 1326;
+    const mid = (before + combos.length / 2) / 1326;
+    for (const [c1, c2] of combos) out.push({ c1, c2, start, mid });
     before += combos.length;
   }
   return out;
 })();
 
-/** 1 inside the range, fading to 0 over the next half-range of hands. */
-function preflopWeight(start: number, top: number): number {
+const PERCENTILE = new Map<string, number>();
+for (const c of ALL_COMBOS) PERCENTILE.set(`${Math.max(c.c1, c.c2)}-${Math.min(c.c1, c.c2)}`, c.mid);
+
+/** Where a starting hand ranks: 0.02 = top 2% of hands, 0.9 = bottom 10%. */
+export function handPercentile(hole: Card[]): number {
+  const a = cardToInt(hole[0]);
+  const b = cardToInt(hole[1]);
+  return PERCENTILE.get(`${Math.max(a, b)}-${Math.min(a, b)}`) ?? 1;
+}
+
+/**
+ * Weight of a combo inside a preflop range: 1 inside, fading to 0 over the
+ * next half-range of hands; hands better than `excludeTop` keep 0.25
+ * (they'd usually have re-raised, but not always).
+ */
+function preflopWeight(start: number, top: number, excludeTop: number): number {
+  if (start < excludeTop) return 0.25;
   if (top >= 1 || start < top) return 1;
   const fade = top * 0.5;
   return start < top + fade ? 1 - (start - top) / fade : 0;
 }
 
+// ─────────────────────────── positions ───────────────────────────
+
+/** Typical first-in raising range by number of players still to act behind. */
+const OPEN_BY_BEHIND = [0, 0.4, 0.45, 0.28, 0.22, 0.18, 0.15, 0.13, 0.12, 0.11];
+
+export function openRange(playersBehind: number): number {
+  return OPEN_BY_BEHIND[clamp(playersBehind, 1, 9)];
+}
+
+function clockwise(ctx: TableContext, from: number): number[] {
+  const seats = [...new Set(ctx.liveSeats)].sort((a, b) => a - b);
+  const after = seats.filter((s) => s > from);
+  const before = seats.filter((s) => s <= from);
+  return [...after, ...before];
+}
+
+/** Postflop acting order: first seat after the button acts first. */
+export function postflopOrder(ctx: TableContext): number[] {
+  return clockwise(ctx, ctx.buttonSeat);
+}
+
+export function blindSeats(ctx: TableContext): { sb: number; bb: number } {
+  const order = postflopOrder(ctx);
+  if (order.length === 2) return { sb: ctx.buttonSeat, bb: order[0] === ctx.buttonSeat ? order[1] : order[0] };
+  return { sb: order[0], bb: order[1] };
+}
+
+/** Preflop acting order: first seat after the big blind acts first. */
+export function preflopOrder(ctx: TableContext): number[] {
+  return clockwise(ctx, blindSeats(ctx).bb);
+}
+
+/** Players who act after `seat` in an unopened preflop pot (blinds included). */
+export function playersBehind(ctx: TableContext, seat: number): number {
+  const order = preflopOrder(ctx);
+  const i = order.indexOf(seat);
+  return i < 0 ? 0 : order.length - 1 - i;
+}
+
+/** Whether `seat` acts after every other seat in `remaining` on later streets. */
+export function actsLast(ctx: TableContext, seat: number, remaining: number[]): boolean {
+  const order = postflopOrder(ctx).filter((s) => remaining.includes(s) || s === seat);
+  return order[order.length - 1] === seat;
+}
+
+// ─────────────────────────── player tendencies ───────────────────────────
+
+const PRIOR_HANDS = 15;
+const TYPICAL_VPIP = 0.25;
+const TYPICAL_PFR = 0.17;
+
+/**
+ * Beta-Binomial shrinkage: blend a player's observed rate with a typical
+ * player, weighted as if the typical player had been seen for 15 hands.
+ * Returns how much looser (>1) or tighter (<1) than typical they are.
+ */
+export function styleMultipliers(stat: PlayerStat | undefined): { vpip: number; pfr: number } {
+  if (!stat || stat.hands <= 0) return { vpip: 1, pfr: 1 };
+  const vpip = (stat.vpip + TYPICAL_VPIP * PRIOR_HANDS) / (stat.hands + PRIOR_HANDS);
+  const pfr = (stat.pfr + TYPICAL_PFR * PRIOR_HANDS) / (stat.hands + PRIOR_HANDS);
+  return { vpip: clamp(vpip / TYPICAL_VPIP, 0.4, 2.5), pfr: clamp(pfr / TYPICAL_PFR, 0.4, 2.5) };
+}
+
 // ─────────────────────────── reading actions ───────────────────────────
 
 const NO_ACTION = "Hasn't acted yet";
-
 const POST_STRENGTH: Record<PostAction, number> = { check: 0, call: 1, bet: 2, raise: 3 };
 
-export function readOpponents(history: HistoryEntry[], heroSeat: number): OpponentRead[] {
+export interface HandReading {
+  reads: OpponentRead[];
+  /** Range of the last preflop raiser (opponent or hero), for sizing up re-raises. */
+  lastRaiseTop: number | null;
+  lastRaiserSeat: number | null;
+  /** Preflop raises so far (anyone). */
+  preflopRaises: number;
+  /** Players who just called the big blind before any raise. */
+  limpers: number;
+  /** Hero's street total so far on the latest street in the log. */
+  heroStreetTo: number;
+}
+
+export function readOpponents(
+  history: HistoryEntry[],
+  heroSeat: number,
+  ctx?: TableContext,
+  stats: PlayerStat[] = [],
+): HandReading {
   const reads = new Map<number, OpponentRead>();
   const folded = new Set<number>();
   const get = (seat: number) => {
     let r = reads.get(seat);
     if (!r) {
-      r = { seat, preflopTop: 1, preflopLabel: NO_ACTION, streets: [] };
+      r = { seat, preflopTop: 1, excludeTop: 0, preflopLabel: NO_ACTION, streets: [] };
       reads.set(seat, r);
     }
     return r;
   };
+  const style = (seat: number) => styleMultipliers(stats.find((s) => s.seat === seat));
+  const bbSeat = ctx ? blindSeats(ctx).bb : -1;
+  const behind = (seat: number) => (ctx ? openRange(playersBehind(ctx, seat)) : 0.18);
 
   let raises = 0;
+  let limpers = 0;
+  let lastRaiseTop: number | null = null;
+  let lastRaiserSeat: number | null = null;
+  let pot = 0;
+  let street: Street = "preflop";
+  let streetTo = new Map<number, number>();
+  let currentBet = 0;
+
   for (const e of history) {
-    if (e.seat === heroSeat) {
-      if (e.street === "preflop" && (e.type === "raise" || e.type === "bet")) raises++;
-      continue;
+    if (e.street !== street) {
+      street = e.street;
+      streetTo = new Map();
+      currentBet = 0;
     }
+    const prevTo = streetTo.get(e.seat) ?? 0;
+    const potBefore = pot;
+    const adds = e.type === "post" || e.type === "call" || e.type === "bet" || e.type === "raise";
+    const added = adds ? Math.max(0, e.to - prevTo) : 0;
+    const isHero = e.seat === heroSeat;
+
     if (e.type === "fold") {
       folded.add(e.seat);
-      continue;
-    }
-    const r = get(e.seat);
-    if (e.type === "post") continue;
-
-    if (e.street === "preflop") {
-      let top = 1;
-      let label = "Checked in the big blind";
-      if (e.type === "call") {
-        [top, label] =
-          raises === 0 ? [0.5, "Just called the big blind"] : raises === 1 ? [0.22, "Called a raise"] : [0.08, "Called a re-raise"];
-      } else if (e.type === "raise" || e.type === "bet") {
-        [top, label] =
-          raises === 0 ? [0.18, "Raised before the flop"] : raises === 1 ? [0.06, "Re-raised before the flop"] : [0.03, "Re-raised a re-raise"];
+    } else if (e.street === "preflop") {
+      if (e.type === "call" && raises === 0) limpers++;
+      if (e.type === "raise" || e.type === "bet") {
+        const top =
+          raises === 0
+            ? behind(e.seat) * (isHero ? 1 : style(e.seat).pfr)
+            : raises === 1
+              ? Math.max(0.035, (lastRaiseTop ?? 0.18) * 0.3)
+              : Math.max(0.02, (lastRaiseTop ?? 0.06) * 0.4);
+        if (!isHero) {
+          const r = get(e.seat);
+          const label =
+            raises === 0 ? "Raised before the flop" : raises === 1 ? "Re-raised before the flop" : "Re-raised a re-raise";
+          if (top < r.preflopTop) {
+            r.preflopTop = clamp(top, 0.02, 0.7);
+            r.excludeTop = 0;
+            r.preflopLabel = label;
+          }
+        }
+        lastRaiseTop = clamp(top, 0.02, 0.7);
+        lastRaiserSeat = e.seat;
         raises++;
+      } else if (!isHero && (e.type === "call" || e.type === "check" || e.type === "post")) {
+        const r = get(e.seat);
+        if (e.type === "call") {
+          const loose = style(e.seat).vpip;
+          let top: number;
+          let exclude: number;
+          let label: string;
+          if (raises === 0) {
+            [top, exclude, label] = [0.5 * loose, 0.08, "Just called the big blind"];
+          } else if (raises === 1) {
+            const opener = lastRaiseTop ?? 0.18;
+            top = e.seat === bbSeat ? Math.min(0.45, opener * 0.9 + 0.08) : Math.min(0.3, opener * 0.6);
+            top *= loose;
+            exclude = Math.max(0.035, opener * 0.3);
+            label = "Called a raise";
+          } else {
+            const reraiser = lastRaiseTop ?? 0.06;
+            [top, exclude, label] = [Math.max(0.05, reraiser * 1.5) * loose, reraiser * 0.4, "Called a re-raise"];
+          }
+          if (top < r.preflopTop) {
+            r.preflopTop = clamp(top, 0.03, 0.8);
+            r.excludeTop = exclude;
+            r.preflopLabel = label;
+          }
+        } else if (e.type === "check" && r.preflopLabel === NO_ACTION) {
+          r.preflopLabel = "Checked in the big blind";
+        }
       }
-      if (top < r.preflopTop) {
-        r.preflopTop = top;
-        r.preflopLabel = label;
-      } else if (r.preflopLabel === NO_ACTION) {
-        r.preflopLabel = label;
-      }
-    } else {
+    } else if (!isHero && e.type !== "post") {
       const action = e.type as PostAction;
+      let size = 0;
+      if (action === "bet") size = added / Math.max(1, potBefore);
+      else if (action === "raise") size = (e.to - currentBet) / Math.max(1, potBefore + (currentBet - prevTo));
+      else if (action === "call") {
+        const faced = currentBet - prevTo;
+        size = faced / Math.max(1, potBefore - faced);
+      }
+      const r = get(e.seat);
       const existing = r.streets.find((s) => s.street === e.street);
-      if (!existing) r.streets.push({ street: e.street, action });
-      else if (POST_STRENGTH[action] > POST_STRENGTH[existing.action]) existing.action = action;
+      if (!existing) r.streets.push({ street: e.street as StreetRead["street"], action, size });
+      else if (
+        POST_STRENGTH[action] > POST_STRENGTH[existing.action] ||
+        (action === existing.action && size > existing.size)
+      ) {
+        existing.action = action;
+        existing.size = size;
+      }
+    }
+
+    if (adds) {
+      pot += added;
+      streetTo.set(e.seat, e.to);
+      currentBet = Math.max(currentBet, e.to);
     }
   }
-  return [...reads.values()].filter((r) => !folded.has(r.seat));
+
+  return {
+    reads: [...reads.values()].filter((r) => !folded.has(r.seat)),
+    lastRaiseTop,
+    lastRaiserSeat,
+    preflopRaises: raises,
+    limpers,
+    heroStreetTo: streetTo.get(heroSeat) ?? 0,
+  };
 }
 
 export function describeRead(r: OpponentRead): string {
   const parts = [r.preflopLabel];
   const verb: Record<PostAction, string> = { check: "checked", call: "called", bet: "bet", raise: "raised" };
-  for (const s of r.streets) parts.push(`${verb[s.action]} on the ${s.street}`);
+  for (const s of r.streets) {
+    const big = (s.action === "bet" || s.action === "raise") && s.size >= 0.9 ? " big" : "";
+    parts.push(`${verb[s.action]}${big} on the ${s.street}`);
+  }
   return parts.join(" · ");
+}
+
+/** A read for a player we know nothing about: any two cards. */
+export function unknownRead(seat = -1): OpponentRead {
+  return { seat, preflopTop: 1, excludeTop: 0, preflopLabel: NO_ACTION, streets: [] };
 }
 
 // ─────────────────────────── postflop strength ───────────────────────────
 
 export type PostClass = "strong" | "goodPair" | "weakPair" | "draw" | "air";
+export const POST_CLASSES: PostClass[] = ["strong", "goodPair", "weakPair", "draw", "air"];
+
+type Table = Record<PostClass, number>;
 
 /**
- * How likely a hand in each class is to take each action.
- * Strong hands bet/raise; air mostly checks but bluffs sometimes.
+ * How likely a hand in each class is to take an action. Bets and raises
+ * interpolate between a small-bet table (wide, "merged": medium hands bet
+ * too) and a big-bet table ("polarized": strong hands and bluffs).
  */
-const LIKELIHOOD: Record<PostAction, Record<PostClass, number>> = {
-  check: { strong: 0.5, goodPair: 0.9, weakPair: 1, draw: 0.9, air: 1 },
-  call: { strong: 1, goodPair: 1, weakPair: 0.6, draw: 0.8, air: 0.15 },
-  bet: { strong: 1, goodPair: 0.8, weakPair: 0.35, draw: 0.5, air: 0.25 },
-  raise: { strong: 1, goodPair: 0.45, weakPair: 0.1, draw: 0.3, air: 0.1 },
+const CHECK: Table = { strong: 0.5, goodPair: 0.9, weakPair: 1, draw: 0.9, air: 1 };
+const SMALL: Record<"call" | "bet" | "raise", Table> = {
+  call: { strong: 1, goodPair: 1, weakPair: 0.75, draw: 0.85, air: 0.25 },
+  bet: { strong: 1, goodPair: 0.9, weakPair: 0.45, draw: 0.5, air: 0.3 },
+  raise: { strong: 1, goodPair: 0.5, weakPair: 0.1, draw: 0.35, air: 0.1 },
 };
+const BIG: Record<"call" | "bet" | "raise", Table> = {
+  call: { strong: 1, goodPair: 0.85, weakPair: 0.3, draw: 0.5, air: 0.05 },
+  bet: { strong: 1, goodPair: 0.45, weakPair: 0.12, draw: 0.5, air: 0.35 },
+  raise: { strong: 1, goodPair: 0.25, weakPair: 0.05, draw: 0.3, air: 0.12 },
+};
+
+export function likelihood(action: PostAction, size: number, cls: PostClass): number {
+  if (action === "check") return CHECK[cls];
+  const t = clamp((size - 0.33) / (1 - 0.33), 0, 1);
+  return SMALL[action][cls] * (1 - t) + BIG[action][cls] * t;
+}
+
+/**
+ * Chance a hand in each class folds to a bet of `size` × pot. Strong hands
+ * never fold; hands with nothing usually do; bigger bets get more folds.
+ */
+export function foldChance(cls: PostClass, size: number, river: boolean): number {
+  const t = clamp(size, 0, 1.5) / 1.5;
+  switch (cls) {
+    case "strong":
+      return 0;
+    case "goodPair":
+      return 0.05 + 0.25 * t;
+    case "weakPair":
+      return 0.3 + 0.45 * t;
+    case "draw":
+      return river ? 0.8 + 0.15 * t : 0.2 + 0.35 * t;
+    default:
+      return 0.75 + 0.2 * t;
+  }
+}
 
 function hasStraight(mask: number): boolean {
   // Bit 0 = ace playing low, bits 1..13 = Two..Ace.
@@ -209,7 +451,7 @@ export function postflopClass(h1: number, h2: number, board: number[]): PostClas
   return "air";
 }
 
-// ─────────────────────────── building the range ───────────────────────────
+// ─────────────────────────── building ranges ───────────────────────────
 
 export function buildRange(read: OpponentRead, board: Card[], dead: Card[]): WeightedRange | null {
   const boardI = board.map(cardToInt);
@@ -224,10 +466,11 @@ export function buildRange(read: OpponentRead, board: Card[], dead: Card[]): Wei
   for (const combo of ALL_COMBOS) {
     if (deadSet.has(combo.c1) || deadSet.has(combo.c2)) continue;
     live++;
-    let w = preflopWeight(combo.start, read.preflopTop);
+    let w = preflopWeight(combo.start, read.preflopTop, read.excludeTop);
     for (const s of streets) {
       if (w === 0) break;
-      w *= LIKELIHOOD[s.action][postflopClass(combo.c1, combo.c2, boardI.slice(0, BOARD_SIZE[s.street]))];
+      const cls = postflopClass(combo.c1, combo.c2, boardI.slice(0, BOARD_SIZE[s.street]));
+      w *= likelihood(s.action, s.size, cls);
     }
     if (w <= 0) continue;
     total += w;
@@ -242,6 +485,35 @@ export function buildRange(read: OpponentRead, board: Card[], dead: Card[]): Wei
     cum: Float64Array.from(cum),
     total,
     share: total / live,
+  };
+}
+
+/** Weight of combo i (from the cumulative array). */
+export function comboWeight(r: WeightedRange, i: number): number {
+  return i === 0 ? r.cum[0] : r.cum[i] - r.cum[i - 1];
+}
+
+/** A copy of the range with each combo's weight multiplied by `factor(i)`. */
+export function reweight(r: WeightedRange, factor: (i: number) => number): WeightedRange | null {
+  const c1: number[] = [];
+  const c2: number[] = [];
+  const cum: number[] = [];
+  let total = 0;
+  for (let i = 0; i < r.cum.length; i++) {
+    const w = comboWeight(r, i) * factor(i);
+    if (w <= 0) continue;
+    total += w;
+    c1.push(r.c1[i]);
+    c2.push(r.c2[i]);
+    cum.push(total);
+  }
+  if (total === 0) return null;
+  return {
+    c1: Int32Array.from(c1),
+    c2: Int32Array.from(c2),
+    cum: Float64Array.from(cum),
+    total,
+    share: (r.share * total) / r.total,
   };
 }
 

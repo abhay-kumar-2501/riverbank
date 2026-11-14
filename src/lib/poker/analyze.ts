@@ -1,14 +1,22 @@
 import { type Card, isCard } from "./cards";
-import { calculateEquity } from "./equity";
+import { decidePostflop, decidePreflop, type Advice, type EvOption } from "./decide";
+import { calculateEquity, exactEquityHeadsUp, type EquityResult } from "./equity";
 import { describeHand } from "./evaluator";
 import { findOuts, type OutsResult } from "./outs";
 import {
+  actsLast,
   buildRange,
   describeRead,
   readOpponents,
+  unknownRead,
+  type HandReading,
   type HistoryEntry,
+  type PlayerStat,
+  type TableContext,
   type WeightedRange,
 } from "./ranges";
+
+export type { Advice, AdviceAction, AdviceKind, EvOption } from "./decide";
 
 export interface AnalyzeRequest {
   hero: Card[];
@@ -26,6 +34,12 @@ export interface AnalyzeRequest {
    */
   history?: HistoryEntry[];
   heroSeat?: number;
+  /** Optional: dealer button seat. With liveSeats, enables position-aware advice. */
+  buttonSeat?: number;
+  /** Optional: every seat dealt into this hand (folded players included). */
+  liveSeats?: number[];
+  /** Optional: session counts per player, to adapt to loose or tight players. */
+  playerStats?: PlayerStat[];
 }
 
 export interface OpponentReadSummary {
@@ -34,19 +48,6 @@ export interface OpponentReadSummary {
   summary: string;
   /** Share of all starting hands their actions still allow, 0..1. */
   rangeShare: number;
-}
-
-export type AdviceAction = "fold" | "check" | "call" | "bet" | "raise";
-
-export interface Advice {
-  action: AdviceAction;
-  label: string;
-  reason: string;
-  /**
-   * Suggested chips to put in now when betting or raising, capped at your
-   * stack (equal to the bet size on the flop, turn and river).
-   */
-  sizeTo?: number;
 }
 
 export interface AnalyzeResponse {
@@ -70,6 +71,14 @@ export interface AnalyzeResponse {
   equityVsRandom: number | null;
   /** What each opponent's actions suggest (empty without `history`). */
   reads: OpponentReadSummary[];
+  /** 95% margin of error on `equity`, e.g. 0.006 = ±0.6 points (0 when exact). */
+  equityMargin: number;
+  /** True when every possibility was counted (heads-up on the turn or river). */
+  exact: boolean;
+  /** Whether you act last after the flop (null when seats are unknown). */
+  inPosition: boolean | null;
+  /** After the flop: average chips won by each option, best first. */
+  options: EvOption[];
   ms: number;
 }
 
@@ -122,6 +131,27 @@ export function validateRequest(body: unknown): AnalyzeRequest | string {
     req.history = history;
     req.heroSeat = heroSeat as number;
   }
+  const isSeat = (x: unknown) => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 9;
+  if (b.buttonSeat !== undefined || b.liveSeats !== undefined) {
+    if (!isSeat(b.buttonSeat)) return "buttonSeat must be 0-9";
+    const live = b.liveSeats;
+    if (!Array.isArray(live) || live.length < 2 || live.length > 10 || !live.every(isSeat))
+      return "liveSeats must list 2-10 seats (0-9)";
+    if (!live.includes(b.buttonSeat)) return "liveSeats must include buttonSeat";
+    req.buttonSeat = b.buttonSeat as number;
+    req.liveSeats = live as number[];
+  }
+  if (b.playerStats !== undefined) {
+    const stats = b.playerStats;
+    if (!Array.isArray(stats) || stats.length > 10) return "playerStats must be an array of at most 10 entries";
+    for (const s of stats) {
+      const { seat, hands, vpip, pfr } = (s ?? {}) as Record<string, unknown>;
+      const count = (x: unknown) => Number.isInteger(x) && (x as number) >= 0;
+      if (!isSeat(seat) || !count(hands) || !count(vpip) || !count(pfr)) return "playerStats entries need seat, hands, vpip, pfr";
+      if ((vpip as number) > (hands as number) || (pfr as number) > (vpip as number)) return "playerStats must have pfr ≤ vpip ≤ hands";
+    }
+    req.playerStats = stats as PlayerStat[];
+  }
   return req;
 }
 
@@ -153,32 +183,19 @@ export function adviseAction(
   const call = Math.min(toCall, heroStack);
   const potOdds = call > 0 ? call / (pot + call) : 0;
 
-  // Plain-English building blocks: every reason is 1–2 short sentences.
-  const win = `You win ${pct(equity)} of the time`;
-  const average = `an average hand wins ${pct(fairShare)} with ${players} players`;
+  // Phrase style: short fragments joined by " · ", no ending period.
+  const win = `You win ${pct(equity)}`;
+  const average = `average hand wins ${pct(fairShare)}`;
   const need = pct(potOdds);
+  const needToCall = `Need to win ${need} to call`;
 
-  /**
-   * Bet/raise advice sized in chips to put in now, capped at the stack.
-   * `facts` is the first sentence; `why` the second, swapped for an
-   * all-in sentence when the size reaches the stack.
-   */
-  const aggressive = (action: "bet" | "raise", amount: number, facts: string, why: string): Advice => {
+  /** Bet/raise advice sized in chips to add now, capped at the stack. */
+  const aggressive = (action: "bet" | "raise", amount: number, reason: string): Advice => {
     const size = Math.max(1, Math.min(heroStack, Math.round(amount)));
     if (size >= heroStack) {
-      return {
-        action,
-        label: "All-in",
-        sizeTo: heroStack,
-        reason: `${facts} You're ahead, and the pot is big next to your chips, so put them all in.`,
-      };
+      return { action, label: "All-in", sizeTo: heroStack, reason: `${win} · pot is big next to your chips` };
     }
-    return {
-      action,
-      label: action === "bet" && street !== "preflop" ? "Bet" : "Raise",
-      sizeTo: size,
-      reason: `${facts} ${why}`,
-    };
+    return { action, label: action === "bet" && street !== "preflop" ? "Bet" : "Raise", sizeTo: size, reason };
   };
   const check = (reason: string): Advice => ({ action: "check", label: "Check", reason });
   const callAdvice = (reason: string): Advice => ({
@@ -192,110 +209,148 @@ export function adviseAction(
     if (toCall <= 0) {
       // Big blind's option after everyone just called.
       return edge >= 0.1
-        ? aggressive("raise", pot, `${win}; ${average}.`, "You're ahead, so raise.")
-        : check(`${win}; ${average}. Check and see the flop for free.`);
+        ? aggressive("raise", pot, `${win} · ${average} · ahead`)
+        : check(`${win} · ${average} · see the flop free`);
     }
     const bigCall = call >= heroStack * 0.25;
     if (bigCall) {
-      if (equity >= potOdds + 0.2 && heroStack > call)
-        return aggressive(
-          "raise",
-          heroStack,
-          `This costs a big part of your chips, but you only need to win ${need} of the time and you win ${pct(equity)}.`,
-          "Put in all your chips.",
-        );
-      if (equity >= potOdds)
-        return callAdvice(
-          `This costs a big part of your chips. You need to win ${need} of the time to make it worth it, and you win ${pct(equity)}, so call.`,
-        );
-      return fold(
-        `This costs a big part of your chips. You need to win ${need} of the time, but you only win ${pct(equity)}, so fold.`,
-      );
+      const big = `Big share of your chips · need ${need} · you win ${pct(equity)}`;
+      if (equity >= potOdds + 0.2 && heroStack > call) return aggressive("raise", heroStack, big);
+      if (equity >= potOdds) return callAdvice(big);
+      return fold(`${big} · short`);
     }
-    if (edge >= 0.08 && heroStack > call)
-      return aggressive("raise", call + (pot + call), `${win}; ${average}.`, "You're well ahead, so raise.");
-    if (edge >= 0.01)
-      return callAdvice(`${win}; ${average}. That's a little better than average, so call and see the flop.`);
-    return fold(
-      edge >= -0.02
-        ? `${win}; ${average}. It's close, but fold and save your chips.`
-        : `${win}; ${average}. That's below average, so fold and save your chips.`,
-    );
+    if (edge >= 0.08 && heroStack > call) return aggressive("raise", call + (pot + call), `${win} · ${average} · well ahead`);
+    if (edge >= 0.01) return callAdvice(`${win} · ${average} · a little ahead`);
+    return fold(`${win} · ${average} · ${edge >= -0.02 ? "close, not enough" : "not enough"}`);
   }
 
   // Flop, turn, river.
   const strong = Math.min(0.72, Math.max(0.3, fairShare * 1.45));
   if (toCall <= 0) {
     return equity >= strong
-      ? aggressive("bet", pot * 0.66, `${win}; ${average}.`, "You're ahead, so bet to win more chips.")
-      : check(`${win}; ${average}. You're not far enough ahead to bet, so check.`);
+      ? aggressive("bet", pot * 0.66, `${win} · ${average} · ahead`)
+      : check(`${win} · ${average} · no need to bet`);
   }
 
   const raiseBar = Math.max(strong, potOdds + 0.25);
   if (equity >= raiseBar && heroStack > call) {
-    return aggressive(
-      "raise",
-      call + 0.75 * (pot + call),
-      `${win}, and calling only needs ${need} to break even.`,
-      "You're well ahead, so raise to win more chips.",
-    );
+    return aggressive("raise", call + 0.75 * (pot + call), `${win} · need ${need} to call · well ahead`);
   }
-  if (equity >= potOdds) {
-    return callAdvice(
-      `Calling ${call} into a pot of ${pot} needs you to win ${need} of the time. ${win}, so calling pays off.`,
-    );
-  }
+  if (equity >= potOdds) return callAdvice(`${needToCall} · you win ${pct(equity)} · calling pays`);
   const close = street !== "river" && equity >= potOdds * 0.8;
-  return fold(
-    close
-      ? `Calling needs you to win ${need} of the time and you win ${pct(equity)}, just short. Fold, unless hitting your card would win you a lot more chips later.`
-      : `Calling needs you to win ${need} of the time, but you only win ${pct(equity)}. Fold.`,
-  );
+  return fold(`${needToCall} · you win ${pct(equity)} · ${close ? "just short" : "not enough"}`);
 }
 
 export function streetForBoard(board: Card[]): "preflop" | "flop" | "turn" | "river" {
   return board.length === 0 ? "preflop" : board.length === 3 ? "flop" : board.length === 4 ? "turn" : "river";
 }
 
-/** Ranges for opponents whose actions narrow what they hold. */
-function opponentRanges(req: AnalyzeRequest): { reads: OpponentReadSummary[]; ranges: WeightedRange[] } {
-  if (!req.history || req.heroSeat === undefined) return { reads: [], ranges: [] };
+interface OpponentModel {
+  ctx: TableContext | null;
+  reading: HandReading | null;
+  reads: OpponentReadSummary[];
+  /** One range per opponent still in the hand (any two cards when unknown). */
+  ranges: WeightedRange[];
+  /** True when at least one opponent's actions narrowed their range. */
+  narrowed: boolean;
+}
+
+function buildModel(req: AnalyzeRequest): OpponentModel {
+  const ctx =
+    req.buttonSeat !== undefined && req.liveSeats ? { buttonSeat: req.buttonSeat, liveSeats: req.liveSeats } : null;
+  const reading =
+    req.history && req.heroSeat !== undefined
+      ? readOpponents(req.history, req.heroSeat, ctx ?? undefined, req.playerStats)
+      : null;
+
+  const opponentReads = (reading?.reads ?? []).slice(0, req.opponents);
+  while (opponentReads.length < req.opponents) opponentReads.push(unknownRead());
+
   const reads: OpponentReadSummary[] = [];
   const ranges: WeightedRange[] = [];
-  const opponentReads = readOpponents(req.history, req.heroSeat).slice(0, req.opponents);
+  let narrowed = false;
   for (const read of opponentReads) {
-    const range = buildRange(read, req.board, req.hero);
-    const narrowed = range !== null && range.share < 0.999;
-    reads.push({ seat: read.seat, summary: describeRead(read), rangeShare: range ? range.share : 1 });
-    if (narrowed) ranges.push(range);
+    const range = buildRange(read, req.board, req.hero) ?? buildRange(unknownRead(), req.board, req.hero)!;
+    ranges.push(range);
+    if (range.share < 0.999) narrowed = true;
+    if (read.seat >= 0) reads.push({ seat: read.seat, summary: describeRead(read), rangeShare: range.share });
   }
-  return { reads, ranges };
+  return { ctx, reading, reads, ranges, narrowed };
+}
+
+/** Exact heads-up on the turn/river; Monte Carlo otherwise. */
+function equityAgainst(req: AnalyzeRequest, ranges: WeightedRange[] | null, opponents: number, iterations?: number): EquityResult {
+  if (opponents === 1 && req.board.length >= 4) return exactEquityHeadsUp(req.hero, req.board, ranges?.[0] ?? null);
+  return calculateEquity(req.hero, req.board, opponents, { ranges: ranges ?? undefined, iterations });
+}
+
+function decapitalize(s: string): string {
+  return s.charAt(0).toLowerCase() + s.slice(1);
 }
 
 export function analyze(req: AnalyzeRequest): AnalyzeResponse {
   const start = Date.now();
   const street = streetForBoard(req.board);
-  const { reads, ranges } = opponentRanges(req);
+  const model = buildModel(req);
 
-  let eq = calculateEquity(req.hero, req.board, req.opponents);
+  const vsRandom = equityAgainst(req, null, req.opponents);
+  let eq = vsRandom;
   let equityVsRandom: number | null = null;
-  if (ranges.length > 0) {
+  if (model.narrowed) {
     try {
-      const ranged = calculateEquity(req.hero, req.board, req.opponents, { ranges });
-      equityVsRandom = eq.equity;
-      eq = ranged;
+      eq = equityAgainst(req, model.ranges, req.opponents);
+      equityVsRandom = vsRandom.equity;
     } catch {
       // Ranges too tight to deal together: fall back to random hands.
     }
   }
 
+  let inPosition: boolean | null = null;
+  if (model.ctx && req.heroSeat !== undefined) {
+    const others = model.reading?.reads.map((r) => r.seat) ?? model.ctx.liveSeats.filter((s) => s !== req.heroSeat);
+    inPosition = actsLast(model.ctx, req.heroSeat, others);
+  }
+
+  let advice: Advice;
+  let options: EvOption[] = [];
+  if (street === "preflop") {
+    advice =
+      model.ctx && model.reading && req.heroSeat !== undefined
+        ? decidePreflop({
+            hero: req.hero,
+            heroSeat: req.heroSeat,
+            ctx: model.ctx,
+            reading: model.reading,
+            pot: req.pot,
+            toCall: req.toCall,
+            heroStack: req.heroStack,
+            equity: eq.equity,
+          })
+        : adviseAction(eq.equity, req, street);
+  } else {
+    try {
+      const decision = decidePostflop({
+        hero: req.hero,
+        board: req.board,
+        pot: req.pot,
+        toCall: req.toCall,
+        heroStack: req.heroStack,
+        ranges: model.ranges,
+        equity: eq.equity,
+        realization: inPosition === null ? 1 : inPosition ? 1.05 : 0.9,
+        equityAgainst: (ranges) => equityAgainst(req, ranges, ranges.length, 8000).equity,
+      });
+      advice = decision.advice;
+      options = [...decision.options].sort((a, b) => b.ev - a.ev);
+    } catch {
+      advice = adviseAction(eq.equity, req, street);
+    }
+    if (equityVsRandom !== null) advice.reason = `Given their bets · ${decapitalize(advice.reason)}`;
+  }
+
   const call = Math.min(req.toCall, req.heroStack);
   const potOdds = call > 0 ? call / (req.pot + call) : null;
   const callEv = call > 0 ? eq.equity * (req.pot + call) - call : null;
-  const advice = adviseAction(eq.equity, req, street);
-  if (equityVsRandom !== null) {
-    advice.reason = `Based on how they've bet so far: ${advice.reason}`;
-  }
 
   return {
     handName: describeHand([...req.hero, ...req.board]),
@@ -309,7 +364,11 @@ export function analyze(req: AnalyzeRequest): AnalyzeResponse {
     callEv,
     advice,
     equityVsRandom,
-    reads,
+    reads: model.reads,
+    equityMargin: eq.margin,
+    exact: eq.exact,
+    inPosition,
+    options,
     ms: Date.now() - start,
   };
 }
