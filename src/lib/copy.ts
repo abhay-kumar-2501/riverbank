@@ -135,4 +135,5 @@ export const GLOSSARY: GlossaryEntry[] = [
   { term: "Your hand beats X%", meaning: "How your 2 cards rank against every possible starting hand · higher is better" },
   { term: "Average", meaning: "How often a random hand wins at this table · beat it and you're ahead" },
   { term: "Bluff", meaning: "Betting a weak hand so others fold a better one" },
+  { term: "From practice hands", meaning: "This suggestion comes from a model trained on many simulated hands · used only when it clearly earns more" },
 ];

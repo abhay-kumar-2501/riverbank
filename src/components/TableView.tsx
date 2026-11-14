@@ -93,9 +93,7 @@ export function TableView({
                 {said ?? style ?? "\u00a0"}
               </div>
               {strongSeats?.has(p.seat) && !p.folded && (
-                <span className="absolute -bottom-2 right-1 rounded-full border border-neg/50 bg-ink-0 px-1.5 text-[9px] font-semibold leading-[14px] text-neg">
-                  Likely strong
-                </span>
+                <div className="w-full truncate text-left text-[9.5px] font-semibold leading-tight text-neg">Likely strong</div>
               )}
             </button>
             {p.bet > 0 && (

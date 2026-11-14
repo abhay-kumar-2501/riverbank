@@ -300,7 +300,7 @@ describe("learned decision model", () => {
       expect(r.decision?.learned).toBe(true);
       expect(r.decision!.moves[r.decision!.chosen].id).toBe(4);
       expect(r.advice.action).toBe("bet");
-      expect(r.advice.reason).toMatch(/· this earns about [\d.]+ big blinds? more$/);
+      expect(r.advice.reason).toMatch(/· (betting|raising|going all-in|a (bigger|smaller) (bet|raise)) beats (folding|checking|calling|a (bigger|smaller) one) by [\d.]+ big blinds?$/);
       expect(r.advice.reason.length).toBeLessThanOrEqual(64);
       expect(analyze(flop, { noLearned: true }).decision?.learned ?? false).toBe(false);
     } finally {

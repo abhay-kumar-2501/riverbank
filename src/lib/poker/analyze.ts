@@ -571,12 +571,21 @@ function learnedDecision(
   const bbs = g >= 1 ? Math.round(g) : Math.max(0.1, Math.round(g * 10) / 10);
   const gain = `${bbs} big blind${bbs === 1 ? "" : "s"}`;
   const win = `You win ${Math.round(equity * 100)}%`;
+  // Name both moves so "more" is never left hanging: "calling beats raising by 3 big blinds".
+  const verb = (id: number) =>
+    id === 0 ? "folding" : id === 1 ? (req.toCall > 0 ? "calling" : "checking") : id === 5 ? "going all-in" : currentBet === 0 ? "betting" : "raising";
+  const base = moves[chosen];
+  const sameKind = mv.id >= 2 && mv.id <= 4 && base.id >= 2 && base.id <= 4;
+  const noun = currentBet === 0 ? "bet" : "raise";
+  const beats = sameKind
+    ? `a ${mv.to > base.to ? "bigger" : "smaller"} ${noun} beats a ${mv.to > base.to ? "smaller" : "bigger"} one by ${gain}`
+    : `${verb(mv.id)} beats ${verb(base.id)} by ${gain}`;
   let override: Advice;
-  if (mv.id === 0) override = { action: "fold", label: "Fold", reason: `${win} · folding saves about ${gain}` };
+  if (mv.id === 0) override = { action: "fold", label: "Fold", reason: `${win} · ${beats}` };
   else if (mv.id === 1)
     override = req.toCall > 0
-      ? { action: "call", label: req.toCall >= req.heroStack ? "All-in" : "Call", reason: `${win} · calling earns about ${gain} more` }
-      : { action: "check", label: "Check", reason: `${win} · checking earns about ${gain} more` };
+      ? { action: "call", label: req.toCall >= req.heroStack ? "All-in" : "Call", reason: `${win} · ${beats}` }
+      : { action: "check", label: "Check", reason: `${win} · ${beats}` };
   else {
     const add = mv.to - streetTo;
     const isBet = currentBet === 0;
@@ -585,7 +594,7 @@ function learnedDecision(
       label: mv.id === 5 || add >= req.heroStack ? "All-in" : isBet && street !== "preflop" ? "Bet" : "Raise",
       sizeTo: Math.min(add, req.heroStack),
       kind: equity >= 0.5 ? "value" : context.draw > 0 ? "semi-bluff" : "bluff",
-      reason: `${win} · this earns about ${gain} more`,
+      reason: `${win} · ${beats}`,
     };
   }
   return { context, moves, gains, chosen: best, learned: true, override };

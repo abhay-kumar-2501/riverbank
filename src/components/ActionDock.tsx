@@ -89,6 +89,7 @@ export function ActionDock({
   canUndo,
   advice,
   adviceReady,
+  learned = false,
   tips = false,
   onAct,
   onShortcut,
@@ -105,6 +106,8 @@ export function ActionDock({
   advice: Advice | null;
   /** False while the advice is being recalculated for the latest move. */
   adviceReady: boolean;
+  /** The advice comes from the model trained on practice hands. */
+  learned?: boolean;
   /** Show a short beginner tip for the current step. */
   tips?: boolean;
   onAct: (a: ActionInput) => void;
@@ -222,6 +225,7 @@ export function ActionDock({
             advice={advice}
             move={suggested}
             ready={adviceReady}
+            learned={learned}
             onDo={() => suggested && onAct(suggested.input)}
           />
         )}
@@ -448,11 +452,13 @@ function SuggestionCard({
   advice,
   move,
   ready,
+  learned = false,
   onDo,
 }: {
   advice: Advice | null;
   move: { text: string } | null;
   ready: boolean;
+  learned?: boolean;
   onDo: () => void;
 }) {
   if (!advice || !move) {
@@ -471,6 +477,9 @@ function SuggestionCard({
             <span className="rounded-full border border-brass/50 px-1.5 text-[9px] tracking-[0.06em]">
               {advice.kind === "bluff" ? "BLUFF" : "BET ON A DRAW"}
             </span>
+          )}
+          {learned && (
+            <span className="rounded-full border border-brass/50 px-1.5 text-[9px] tracking-[0.06em]">FROM PRACTICE HANDS</span>
           )}
         </div>
         <div className="num text-[16px] font-semibold leading-tight text-text">{move.text}</div>

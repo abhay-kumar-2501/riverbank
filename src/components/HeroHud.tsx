@@ -152,7 +152,7 @@ export function HeroHud({
               {pot > 0 && `your money ${(heroStack / pot).toFixed(1)}× pot · `}
               {data.exact ? "exact count" : data.equityMargin != null && `±${(data.equityMargin * 100).toFixed(1)}% margin`}
               {data.inPosition != null && ` · ${data.inPosition ? "you act last" : "you act first"}`}
-              {data.decision?.learned && " · learned play"}
+              {data.decision?.learned && " · from practice hands"}
             </div>
           )}
         </button>

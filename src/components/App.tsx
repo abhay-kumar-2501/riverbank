@@ -375,6 +375,7 @@ export function App() {
         canUndo={past.length > 0}
         advice={showAdvice && analysis.data ? analysis.data.advice : null}
         adviceReady={!analysis.loading && !analysis.error}
+        learned={!!analysis.data?.decision?.learned}
         tips={settings.tips}
         onAct={onAct}
         onShortcut={(mode) => !bounced() && commit((g) => runUntilHero(g, mode))}
