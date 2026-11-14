@@ -508,6 +508,7 @@ export function App() {
         data={analysis.data}
         hero={hero}
         heroBet={game.players[hero].bet}
+        heroStack={game.players[hero].stack}
         names={game.names}
         opponents={opponents}
       />

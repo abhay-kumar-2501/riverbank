@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { GLOSSARY, seatLabel } from "@/lib/copy";
 import type { AnalyzeResponse } from "@/lib/useAnalysis";
-import { ADVICE_TONE, pct, signed } from "./HeroHud";
+import { ADVICE_TONE, callValue, pct, signed } from "./HeroHud";
 import { useMoney } from "@/lib/money";
 import { Sheet } from "./Sheet";
 
@@ -30,6 +30,7 @@ export function ExplainSheet({
   data,
   hero,
   heroBet = 0,
+  heroStack = Infinity,
   names,
   opponents,
 }: {
@@ -39,12 +40,15 @@ export function ExplainSheet({
   hero: number;
   /** What you've already put in this round; option amounts are chips added now. */
   heroBet?: number;
+  /** Your money behind, to label an option that uses all of it as All-in. */
+  heroStack?: number;
   names?: string[];
   opponents: number;
 }) {
   const m = useMoney();
   if (!data) return null;
   const ranged = data.equityVsRandom != null;
+  const callEv = callValue(data);
   const reads = (data.reads ?? []).filter((r) => r.summary && !/^(no action|hasn.t acted)/i.test(r.summary));
   return (
     <Sheet open={open} onClose={onClose} title="Why this suggestion">
@@ -66,7 +70,7 @@ export function ExplainSheet({
                 : `Vs ${opponents} ${opponents === 1 ? "player" : "players"}, any cards`
             }
           />
-          <Fact label="Your hand right now" value={data.handName} note="Best hand so far" small />
+          <Fact label="Your hand right now" value={data.handName} note="Best 5 cards you can make so far" small />
           <Fact
             label="Calling needs"
             value={data.potOdds == null ? "Free" : pct(data.potOdds)}
@@ -74,7 +78,7 @@ export function ExplainSheet({
           />
           <Fact
             label="If you call, avg."
-            value={data.callEv == null ? "No bet" : signed(data.callEv, m)}
+            value={callEv == null ? "No bet" : signed(callEv, m)}
             note="What a call gains or loses on average"
           />
           {data.outs && (
@@ -100,8 +104,9 @@ export function ExplainSheet({
                   }`}
                 >
                   <span className="text-[13px] text-text">
-                    {OPTION_WORD[o.action]}
-                    {o.amount > 0 ? ` ${m(o.action === "raise" || o.action === "bet" ? heroBet + o.amount : o.amount)}` : ""}
+                    {o.amount > 0 && o.amount >= heroStack
+                      ? `All-in ${m(heroBet + o.amount)}`
+                      : `${OPTION_WORD[o.action]}${o.amount > 0 ? ` ${m(o.action === "raise" || o.action === "bet" ? heroBet + o.amount : o.amount)}` : ""}`}
                     {o.foldChance != null && (
                       <span className="text-text-3"> · they fold about {Math.round(o.foldChance * 100)}%</span>
                     )}
@@ -115,7 +120,9 @@ export function ExplainSheet({
 
         {data.inPosition != null && (
           <p className="mt-3 text-[12px] text-text-2">
-            {data.inPosition ? "You act last after the flop · an advantage" : "You act before them after the flop · play fewer hands"}
+            {data.inPosition
+              ? "You act after them · you see their move before you choose"
+              : "You act before them · they see your move before they choose"}
           </p>
         )}
 

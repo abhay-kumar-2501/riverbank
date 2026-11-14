@@ -6,6 +6,16 @@ import { useMoney } from "@/lib/money";
 import { CardBack } from "./Ornaments";
 import { PlayingCard } from "./PlayingCard";
 
+/**
+ * What a call is worth on average. Prefers the fuller estimate from the options
+ * list (it allows for later betting), so the HUD and the Why sheet always agree.
+ */
+export function callValue(d: AnalyzeResponse | null): number | null {
+  if (!d) return null;
+  const opt = d.options?.find((o) => o.action === "call");
+  return opt ? opt.ev : d.callEv;
+}
+
 export const pct = (x: number | null | undefined, d = 0) => (x == null ? "—" : `${(x * 100).toFixed(d)}%`);
 
 export const ADVICE_TONE: Record<string, string> = {
@@ -55,6 +65,7 @@ export function HeroHud({
 }) {
   const ready = hero.length === 2;
   const m = useMoney();
+  const callEv = callValue(data);
   return (
     <div className="flex items-stretch gap-3 border-y border-rule bg-ink-1 px-4 py-2.5">
       <button onClick={onCardsTap} className="press flex shrink-0 gap-1 rounded-[6px]" aria-label="Enter your two cards">
@@ -127,8 +138,8 @@ export function HeroHud({
             <Stat label="Calling needs" value={!data ? "—" : data.potOdds == null ? "Free" : pct(data.potOdds)} />
             <Stat
               label="If you call, avg."
-              value={!data ? "—" : data.callEv == null ? "No bet" : signed(data.callEv, m)}
-              tone={data?.callEv == null ? "" : data.callEv >= 0 ? "text-pos" : "text-neg"}
+              value={!data ? "—" : callEv == null ? "No bet" : signed(callEv, m)}
+              tone={callEv == null ? "" : callEv >= 0 ? "text-pos" : "text-neg"}
             />
             <Stat
               label="Cards that help"
@@ -136,7 +147,7 @@ export function HeroHud({
             />
           </div>
           {expert && data && (
-            <div className="num mt-1 truncate text-[10.5px] text-text-3">
+            <div className="num mt-1 text-[10.5px] leading-snug text-text-3">
               {data.equityVsRandom != null && `vs any cards ${pct(data.equityVsRandom)} · `}
               {pot > 0 && `your money ${(heroStack / pot).toFixed(1)}× pot · `}
               {data.exact ? "exact count" : data.equityMargin != null && `±${(data.equityMargin * 100).toFixed(1)}% margin`}
