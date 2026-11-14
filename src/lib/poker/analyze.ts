@@ -146,69 +146,89 @@ export function adviseAction(
 ): Advice {
   const players = req.opponents + 1;
   const fairShare = 1 / players;
-  const ratio = equity / fairShare;
   // How far above your fair share you are, on a 0 (fair) → 1 (sure win) scale.
-  // Unlike `ratio`, this stays comparable from heads-up to 10-handed.
+  // Unlike equity / fairShare, this stays comparable from heads-up to 10-handed.
   const edge = (equity - fairShare) / (1 - fairShare);
   const { pot, toCall, heroStack } = req;
   const call = Math.min(toCall, heroStack);
   const potOdds = call > 0 ? call / (pot + call) : 0;
-  const share = `${pct(equity)} equity vs a fair share of ${pct(fairShare)} with ${players} players`;
 
-  /** Bet/raise advice sized in chips to put in now, capped at the stack. */
-  const aggressive = (action: "bet" | "raise", amount: number, reason: string): Advice => {
+  // Plain-English building blocks: every reason is 1–2 short sentences.
+  const win = `You win ${pct(equity)} of the time`;
+  const average = `an average hand wins ${pct(fairShare)} with ${players} players`;
+  const need = pct(potOdds);
+
+  /**
+   * Bet/raise advice sized in chips to put in now, capped at the stack.
+   * `facts` is the first sentence; `why` the second, swapped for an
+   * all-in sentence when the size reaches the stack.
+   */
+  const aggressive = (action: "bet" | "raise", amount: number, facts: string, why: string): Advice => {
     const size = Math.max(1, Math.min(heroStack, Math.round(amount)));
     if (size >= heroStack) {
       return {
         action,
         label: "All-in",
         sizeTo: heroStack,
-        reason: `${reason} Your stack is small next to the pot, so move all-in.`,
+        reason: `${facts} You're ahead, and the pot is big next to your chips, so put them all in.`,
       };
     }
-    // Postflop with nothing to call you have nothing in yet, so the number is the bet.
-    const showSize = action === "bet" && street !== "preflop";
-    return { action, label: showSize ? `Bet ~${size}` : "Raise", sizeTo: size, reason };
+    return {
+      action,
+      label: action === "bet" && street !== "preflop" ? "Bet" : "Raise",
+      sizeTo: size,
+      reason: `${facts} ${why}`,
+    };
   };
   const check = (reason: string): Advice => ({ action: "check", label: "Check", reason });
   const callAdvice = (reason: string): Advice => ({
     action: "call",
-    label: call >= heroStack ? "Call (all-in)" : "Call",
+    label: call >= heroStack ? "All-in" : "Call",
     reason,
   });
-  const fold = (close: boolean, reason: string): Advice => ({
-    action: "fold",
-    label: close ? "Fold (close)" : "Fold",
-    reason,
-  });
+  const fold = (reason: string): Advice => ({ action: "fold", label: "Fold", reason });
 
   if (street === "preflop") {
     if (toCall <= 0) {
-      // Big blind's option after limps.
+      // Big blind's option after everyone just called.
       return edge >= 0.1
-        ? aggressive("raise", pot, `${share}. Raise for value.`)
-        : check(`${share}. Check and see a free flop.`);
+        ? aggressive("raise", pot, `${win}; ${average}.`, "You're ahead, so raise.")
+        : check(`${win}; ${average}. Check and see the flop for free.`);
     }
     const bigCall = call >= heroStack * 0.25;
     if (bigCall) {
       if (equity >= potOdds + 0.2 && heroStack > call)
-        return aggressive("raise", heroStack, `${pct(equity)} equity is far above the ${pct(potOdds)} you need for this big call.`);
+        return aggressive(
+          "raise",
+          heroStack,
+          `This costs a big part of your chips, but you only need to win ${need} of the time and you win ${pct(equity)}.`,
+          "Put in all your chips.",
+        );
       if (equity >= potOdds)
-        return callAdvice(`This call is a big part of your stack, so pot odds decide: you need ${pct(potOdds)} and have ${pct(equity)}.`);
-      return fold(equity >= potOdds * 0.9, `This call is a big part of your stack: you need ${pct(potOdds)} but have only ${pct(equity)}.`);
+        return callAdvice(
+          `This costs a big part of your chips. You need to win ${need} of the time to make it worth it, and you win ${pct(equity)}, so call.`,
+        );
+      return fold(
+        `This costs a big part of your chips. You need to win ${need} of the time, but you only win ${pct(equity)}, so fold.`,
+      );
     }
     if (edge >= 0.08 && heroStack > call)
-      return aggressive("raise", call + (pot + call), `${share}, about ${ratio.toFixed(1)}× your share. Raise.`);
-    if (edge >= 0.01) return callAdvice(`${share}. Good enough to call cheaply and see a flop.`);
-    return fold(edge >= -0.02, `${share}. Not above your share, so fold before putting chips in.`);
+      return aggressive("raise", call + (pot + call), `${win}; ${average}.`, "You're well ahead, so raise.");
+    if (edge >= 0.01)
+      return callAdvice(`${win}; ${average}. That's a little better than average, so call and see the flop.`);
+    return fold(
+      edge >= -0.02
+        ? `${win}; ${average}. It's close, but fold and save your chips.`
+        : `${win}; ${average}. That's below average, so fold and save your chips.`,
+    );
   }
 
   // Flop, turn, river.
   const strong = Math.min(0.72, Math.max(0.3, fairShare * 1.45));
   if (toCall <= 0) {
     return equity >= strong
-      ? aggressive("bet", pot * 0.66, `${share}. Bet for value.`)
-      : check(`${share}. Check to see a free card and keep the pot small.`);
+      ? aggressive("bet", pot * 0.66, `${win}; ${average}.`, "You're ahead, so bet to win more chips.")
+      : check(`${win}; ${average}. You're not far enough ahead to bet, so check.`);
   }
 
   const raiseBar = Math.max(strong, potOdds + 0.25);
@@ -216,18 +236,20 @@ export function adviseAction(
     return aggressive(
       "raise",
       call + 0.75 * (pot + call),
-      `${pct(equity)} equity beats the ${pct(potOdds)} you need to call by a wide margin. Raise for value.`,
+      `${win}, and calling only needs ${need} to break even.`,
+      "You're well ahead, so raise to win more chips.",
     );
   }
   if (equity >= potOdds) {
-    return callAdvice(`You need ${pct(potOdds)} to call ${call} into ${pot}; you have ${pct(equity)}. Calling is profitable.`);
+    return callAdvice(
+      `Calling ${call} into a pot of ${pot} needs you to win ${need} of the time. ${win}, so calling pays off.`,
+    );
   }
   const close = street !== "river" && equity >= potOdds * 0.8;
   return fold(
-    close,
     close
-      ? `${pct(equity)} is just short of the ${pct(potOdds)} needed. Only call if you expect to win more later (implied odds).`
-      : `You need ${pct(potOdds)} to call but have only ${pct(equity)}.`,
+      ? `Calling needs you to win ${need} of the time and you win ${pct(equity)}, just short. Fold, unless hitting your card would win you a lot more chips later.`
+      : `Calling needs you to win ${need} of the time, but you only win ${pct(equity)}. Fold.`,
   );
 }
 
@@ -272,7 +294,7 @@ export function analyze(req: AnalyzeRequest): AnalyzeResponse {
   const callEv = call > 0 ? eq.equity * (req.pot + call) - call : null;
   const advice = adviseAction(eq.equity, req, street);
   if (equityVsRandom !== null) {
-    advice.reason = `Based on the hands their actions suggest: ${advice.reason}`;
+    advice.reason = `Based on how they've bet so far: ${advice.reason}`;
   }
 
   return {

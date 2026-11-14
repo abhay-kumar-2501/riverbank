@@ -86,6 +86,8 @@ function preflopWeight(start: number, top: number): number {
 
 // ─────────────────────────── reading actions ───────────────────────────
 
+const NO_ACTION = "Hasn't acted yet";
+
 const POST_STRENGTH: Record<PostAction, number> = { check: 0, call: 1, bet: 2, raise: 3 };
 
 export function readOpponents(history: HistoryEntry[], heroSeat: number): OpponentRead[] {
@@ -94,7 +96,7 @@ export function readOpponents(history: HistoryEntry[], heroSeat: number): Oppone
   const get = (seat: number) => {
     let r = reads.get(seat);
     if (!r) {
-      r = { seat, preflopTop: 1, preflopLabel: "No action yet", streets: [] };
+      r = { seat, preflopTop: 1, preflopLabel: NO_ACTION, streets: [] };
       reads.set(seat, r);
     }
     return r;
@@ -115,19 +117,19 @@ export function readOpponents(history: HistoryEntry[], heroSeat: number): Oppone
 
     if (e.street === "preflop") {
       let top = 1;
-      let label = "Checked the big blind";
+      let label = "Checked in the big blind";
       if (e.type === "call") {
         [top, label] =
-          raises === 0 ? [0.5, "Limped"] : raises === 1 ? [0.22, "Called a raise"] : [0.08, "Called a 3-bet"];
+          raises === 0 ? [0.5, "Just called the big blind"] : raises === 1 ? [0.22, "Called a raise"] : [0.08, "Called a re-raise"];
       } else if (e.type === "raise" || e.type === "bet") {
         [top, label] =
-          raises === 0 ? [0.18, "Raised first in"] : raises === 1 ? [0.06, "3-bet"] : [0.03, "4-bet or more"];
+          raises === 0 ? [0.18, "Raised before the flop"] : raises === 1 ? [0.06, "Re-raised before the flop"] : [0.03, "Re-raised a re-raise"];
         raises++;
       }
       if (top < r.preflopTop) {
         r.preflopTop = top;
         r.preflopLabel = label;
-      } else if (r.preflopLabel === "No action yet") {
+      } else if (r.preflopLabel === NO_ACTION) {
         r.preflopLabel = label;
       }
     } else {
@@ -143,7 +145,7 @@ export function readOpponents(history: HistoryEntry[], heroSeat: number): Oppone
 export function describeRead(r: OpponentRead): string {
   const parts = [r.preflopLabel];
   const verb: Record<PostAction, string> = { check: "checked", call: "called", bet: "bet", raise: "raised" };
-  for (const s of r.streets) parts.push(`${verb[s.action]} the ${s.street}`);
+  for (const s of r.streets) parts.push(`${verb[s.action]} on the ${s.street}`);
   return parts.join(" · ");
 }
 

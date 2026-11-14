@@ -37,7 +37,7 @@ export function ExplainSheet({
 }) {
   if (!data) return null;
   const ranged = data.equityVsRandom != null;
-  const reads = (data.reads ?? []).filter((r) => r.summary && !/^no action/i.test(r.summary));
+  const reads = (data.reads ?? []).filter((r) => r.summary && !/^(no action|hasn.t acted)/i.test(r.summary));
   return (
     <Sheet open={open} onClose={onClose} title="Why this suggestion">
       <div className="max-h-[64dvh] overflow-y-auto pb-2 pr-1">

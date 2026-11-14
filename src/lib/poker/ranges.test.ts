@@ -38,7 +38,7 @@ describe("reading opponents", () => {
     expect(bySeat[3].preflopTop).toBe(0.18);
     expect(bySeat[4].preflopTop).toBe(0.22);
     expect(bySeat[5].preflopTop).toBe(0.06);
-    expect(bySeat[5].preflopLabel).toBe("3-bet");
+    expect(bySeat[5].preflopLabel).toBe("Re-raised before the flop");
     expect(bySeat[2].preflopTop).toBe(1); // big blind hasn't acted yet
     expect(bySeat[1]).toBeUndefined(); // folded
   });
@@ -49,7 +49,7 @@ describe("reading opponents", () => {
       { seat: 0, street: "preflop", type: "raise", to: 6 },
       { seat: 3, street: "preflop", type: "raise", to: 18 },
     ];
-    expect(readOpponents(history, 0).find((r) => r.seat === 3)!.preflopLabel).toBe("3-bet");
+    expect(readOpponents(history, 0).find((r) => r.seat === 3)!.preflopLabel).toBe("Re-raised before the flop");
   });
 
   it("keeps the strongest action per postflop street", () => {
@@ -179,8 +179,8 @@ describe("analyze with history", () => {
     expect(r.equity).toBeLessThan(r.equityVsRandom! - 0.1);
     expect(r.reads).toHaveLength(1);
     expect(r.reads[0].seat).toBe(2);
-    expect(r.reads[0].summary).toBe("Called a raise · checked the flop · checked the turn · raised the river");
-    expect(r.advice.reason).toMatch(/^Based on the hands their actions suggest/);
+    expect(r.reads[0].summary).toBe("Called a raise · checked on the flop · checked on the turn · raised on the river");
+    expect(r.advice.reason).toMatch(/^Based on how they've bet so far: /);
   });
 
   it("matches the random-hand result without history", () => {

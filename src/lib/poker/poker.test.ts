@@ -146,7 +146,7 @@ describe("advice: sizing and preflop", () => {
 
   it("keeps a normal bet size when the stack is deep", () => {
     const a = adviseAction(0.5, { ...base, board: h("2c 7d 9s"), opponents: 3, pot: 60, toCall: 0, heroStack: 500 }, "flop");
-    expect(a.label).toBe("Bet ~40");
+    expect(a.label).toBe("Bet");
     expect(a.sizeTo).toBe(40);
   });
 
@@ -166,7 +166,7 @@ describe("advice: sizing and preflop", () => {
   it("uses pot odds for a big preflop call", () => {
     // Facing an all-in for the whole stack heads-up: AA calls, 72o folds.
     const shove = { ...base, opponents: 1, pot: 203, toCall: 200, heroStack: 200 };
-    expect(adviseAction(0.85, shove, "preflop").label).toBe("Call (all-in)");
+    expect(adviseAction(0.85, shove, "preflop").label).toBe("All-in");
     expect(adviseAction(0.35, shove, "preflop").action).toBe("fold");
   });
 });
@@ -204,5 +204,27 @@ describe("analyze + API", () => {
 
     const bad = await POST(new Request("http://x/api/analyze", { method: "POST", body: "nope" }));
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("beginner-friendly wording", () => {
+  const JARGON = /\b(equity|fair share|value|ranges?|implied|pot odds|ev|3-bet|4-bet|limp(ed)?)\b/i;
+  const streets = ["preflop", "flop", "turn", "river"] as const;
+  const boards = { preflop: [], flop: h("2c 7d 9s"), turn: h("2c 7d 9s Jh"), river: h("2c 7d 9s Jh 3c") };
+
+  it("uses short labels and plain reasons in every kind of spot", () => {
+    const seen = new Set<string>();
+    for (const street of streets)
+      for (const equity of [0.05, 0.2, 0.35, 0.5, 0.65, 0.9])
+        for (const opponents of [1, 3, 8])
+          for (const [pot, toCall, heroStack] of [[30, 0, 500], [30, 10, 500], [30, 10, 12], [100, 80, 120], [600, 0, 50]]) {
+            const a = adviseAction(equity, { hero: h("Ah Kh"), board: boards[street], opponents, pot, toCall, heroStack }, street);
+            expect(a.label.split(" ").length).toBeLessThanOrEqual(2);
+            expect(["Raise", "Call", "Fold", "Check", "Bet", "All-in"]).toContain(a.label);
+            expect(a.reason).not.toMatch(JARGON);
+            expect(a.reason.split(/(?<=[.!?])\s+/).length).toBeLessThanOrEqual(2);
+            seen.add(a.action);
+          }
+    expect([...seen].sort()).toEqual(["bet", "call", "check", "fold", "raise"]);
   });
 });
