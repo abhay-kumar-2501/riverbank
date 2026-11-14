@@ -9,7 +9,9 @@ import { comboWeight } from "../src/lib/poker/ranges";
 import { BotPolicy, TAG_PERSONA, type Population } from "./bots";
 import { playHand, type DecisionView, type Move, type Policy } from "./engine";
 import { Rng } from "./rng";
-import { BB, makeTable, SB, streams } from "./table";
+import { BB, makeTable, SB, streams, type TableSpec } from "./table";
+import { updateStyle } from "./actions";
+import type { StyleStat } from "../src/lib/poker/features";
 
 /**
  * Score the advice on simulated hands against held-out players.
@@ -19,7 +21,8 @@ import { BB, makeTable, SB, streams } from "./table";
  * from the strategies, not luck.
  */
 
-export type HeroMode = "app" | "app2" | "alt" | "nolearn" | "basic" | "simple" | "tag";
+/** "blind" = the full helper without running opponent stats (only differs in session mode). */
+export type HeroMode = "app" | "app2" | "alt" | "nolearn" | "basic" | "simple" | "tag" | "blind";
 
 export interface Accuracy {
   decisions: number;
@@ -173,10 +176,14 @@ class AppHero implements Policy {
     private mode: "app" | "basic" | "nolearn",
     private acc: Accuracy | null,
     private rng: Rng,
+    /** Running reads on the other seats (session mode), as the live app keeps them. */
+    private stats: Map<number, StyleStat> | null = null,
   ) {}
 
   decide(v: DecisionView): Move {
     const req = toRequest(v, this.mode !== "basic");
+    if (this.stats && this.mode !== "basic")
+      req.playerStats = [...this.stats.values()].filter((s) => s.seat !== v.seat && v.liveSeats.includes(s.seat));
     const t0 = Date.now();
     const r = analyze(req, { ...FAST, noLearned: this.mode === "nolearn" });
     if (this.acc) {
@@ -290,6 +297,7 @@ export function evaluate(
   base: Partial<StrategyParams> | null = null,
   alt: Partial<StrategyParams> | null = null,
   models: { dm: Partial<GbdtJson> | null; dm2: Partial<GbdtJson> | null } = { dm: null, dm2: null },
+  sessionLength = 0,
 ): EvalResult {
   const res: EvalResult = { hands: 0, modes, net: {}, netSq: {}, diff: {}, diffSq: {}, accuracy: emptyAccuracy() };
   for (const m of modes) {
@@ -298,8 +306,20 @@ export function evaluate(
     res.diff[m] = 0;
     res.diffSq[m] = 0;
   }
+  // Session mode: the same opponents (personalities, seats) for `sessionLength` hands,
+  // fresh cards each hand, button moving, stacks topped up; the helper keeps stats per mode.
+  const stats: Record<string, Map<number, StyleStat>> = {};
+  let sessionBase: TableSpec | null = null;
   for (let i = 0; i < count; i++) {
-    const spec = makeTable(seed + i, pop);
+    let spec: TableSpec;
+    if (sessionLength > 0) {
+      if (i % sessionLength === 0) {
+        sessionBase = makeTable(seed + Math.floor(i / sessionLength), pop);
+        for (const m of modes) stats[m] = new Map();
+      }
+      const b = sessionBase!;
+      spec = { ...b, seed: seed + 3_000_000 + i, button: b.seats[(b.seats.indexOf(b.button) + i) % b.seats.length] };
+    } else spec = makeTable(seed + i, pop);
     const results: Record<string, number> = {};
     for (const mode of modes) {
       const rng = streams(spec.seed);
@@ -308,8 +328,9 @@ export function evaluate(
       let app: AppHero | null = null;
       setStrategy(mode === "alt" ? { ...(base ?? {}), ...(alt ?? {}) } : base);
       setDecisionModel(mode === "app2" ? models.dm2 : models.dm);
-      if (mode === "app" || mode === "app2" || mode === "alt" || mode === "basic" || mode === "nolearn") {
-        app = new AppHero(mode === "alt" || mode === "app2" ? "app" : mode, mode === "app" ? res.accuracy : null, new Rng(spec.seed + 99));
+      if (mode === "app" || mode === "app2" || mode === "alt" || mode === "basic" || mode === "nolearn" || mode === "blind") {
+        const tracked = sessionLength > 0 && mode !== "blind" ? stats[mode] : null;
+        app = new AppHero(mode === "alt" || mode === "app2" || mode === "blind" ? "app" : mode, mode === "app" ? res.accuracy : null, new Rng(spec.seed + 99), tracked);
         policies[spec.heroSeat] = app;
       } else if (mode === "simple") policies[spec.heroSeat] = new SimpleHero();
       else policies[spec.heroSeat] = new BotPolicy(TAG_PERSONA, new Rng(spec.seed + 5));
@@ -324,6 +345,7 @@ export function evaluate(
         reveal: app ? (holes) => (app!.holes = holes) : undefined,
       });
       app?.settle(hand.history, spec.heroSeat);
+      if (sessionLength > 0) updateStyle((stats[mode] ??= new Map()), hand.history, spec.seats);
       const netBB = hand.net[spec.heroSeat] / BB;
       results[mode] = netBB;
       res.net[mode] += netBB;

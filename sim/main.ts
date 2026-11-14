@@ -78,6 +78,7 @@ type Task =
       actionModel?: string | null;
       decisionModel?: string | null;
       decisionModel2?: string | null;
+      sessionLength?: number;
     };
 
 const POPS: Record<string, Population> = { A: POP_A, B: POP_B, C: POP_C };
@@ -138,7 +139,7 @@ function runTask(task: Task): Counts | EvalResult | ActionData | RolloutData | P
   return evaluate(task.seed, task.count, getPop(task.pop), task.modes, task.base, task.alt, {
     dm: loadJson(task.decisionModel),
     dm2: loadJson(task.decisionModel2),
-  });
+  }, task.sessionLength ?? 0);
 }
 
 if (!isMainThread) {
@@ -216,7 +217,7 @@ async function main() {
     const tasks: Task[] = [];
     const evalChunk = Number(a.chunk ?? 2000);
     for (let s = 0; s < hands; s += evalChunk)
-      tasks.push({ kind: "eval", seed: seed + s, count: Math.min(evalChunk, hands - s), pop, modes, cal, base, alt, actionModel, decisionModel, decisionModel2, bias: a.bias ?? null } as Task);
+      tasks.push({ kind: "eval", seed: seed + s, count: Math.min(evalChunk, hands - s), pop, modes, cal, base, alt, actionModel, decisionModel, decisionModel2, bias: a.bias ?? null, sessionLength: Number(a.session ?? 0) } as Task);
     let total: EvalResult | null = null;
     await parallel<EvalResult>(tasks, (r, done) => {
       total = total ? mergeEval(total, r) : r;
