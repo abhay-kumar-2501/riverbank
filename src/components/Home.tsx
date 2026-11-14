@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CURRENCIES, formatMoney, type MoneyFormat, moneyInput, parseMoney } from "@/lib/money";
 import type { Config } from "@/lib/poker/game";
 import { seatPoint } from "@/lib/seatLayout";
+import type { PastSession } from "@/lib/settings";
 import { CardFan, Guilloche, Mark } from "./Ornaments";
 
 export interface SetupResult {
@@ -26,10 +27,12 @@ const fmtOf = (symbol: string): MoneyFormat => ({ symbol, unit: symbol ? 100 : 1
 export function Home({
   initial,
   resume,
+  recent = [],
   onStart,
 }: {
   initial?: SetupResult | null;
   resume?: ResumeInfo | null;
+  recent?: PastSession[];
   onStart: (r: SetupResult) => void;
 }) {
   const c = initial?.config;
@@ -79,29 +82,48 @@ export function Home({
     });
   };
 
+  /** One-tap tables for the most common games. */
+  const quick = [
+    { title: "Home game", players: 6, symbol: "$", sb: 100, bb: 200, stack: 20000 },
+    { title: "Casual night", players: 9, symbol: "$", sb: 25, bb: 50, stack: 5000 },
+    { title: "Heads-up", players: 2, symbol: "", sb: 1, bb: 2, stack: 200 },
+  ];
+  const startQuick = (q: (typeof quick)[number]) =>
+    onStart({
+      config: {
+        numPlayers: q.players,
+        heroSeat: 0,
+        sb: q.sb,
+        bb: q.bb,
+        startStack: q.stack,
+        startStacks: Array.from({ length: q.players }, () => q.stack),
+        unit: q.symbol ? 100 : 1,
+        currency: q.symbol,
+      },
+      button: q.players - 1,
+    });
+
   const presets: [string, string][] = symbol
     ? [["0.25", "0.50"], ["1", "2"], ["2", "5"], ["5", "10"]]
     : [["1", "2"], ["5", "10"], ["25", "50"], ["100", "200"]];
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] max-w-[520px] flex-col px-5 pt-[max(18px,env(safe-area-inset-top))]">
+    <main className="mx-auto flex min-h-[calc(100dvh/var(--zoom,1))] max-w-[520px] flex-col px-5 pt-[max(18px,env(safe-area-inset-top))]">
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <Mark />
-          <span className="text-[12px] font-semibold tracking-[0.24em] text-text">HOLD&apos;EM DESK</span>
+          <span className="font-display text-[21px] leading-none tracking-[-0.01em] text-text">Riverbank</span>
         </div>
-        <span className="cap">Texas Hold&apos;em</span>
+        <span className="text-[12px] text-text-3">Your poker companion</span>
       </header>
 
       <section className="relative mt-8">
         <Guilloche className="pointer-events-none absolute -right-14 -top-12 h-[230px] w-[230px] text-brass opacity-[0.18]" />
         <CardFan className="pointer-events-none absolute -top-1 right-1" />
-        <h1 className="relative font-display text-[40px] leading-[1.02] tracking-[-0.01em] text-text">
-          Know your odds
-          <br />
-          <span className="text-brass">on every hand</span>
+        <h1 className="relative pr-[112px] font-display text-[38px] leading-[1.04] tracking-[-0.015em] text-text">
+          Play every hand with <span className="text-brass">confidence</span>
         </h1>
-        <p className="relative mt-3 text-[14px] text-text-2">Every move · your odds · your next step</p>
+        <p className="relative mt-3 text-[14px] text-text-2">Your odds and next move · in plain words</p>
       </section>
 
       {resume && (
@@ -119,7 +141,30 @@ export function Home({
         </button>
       )}
 
-      <section className="mt-7">
+      <section className="mt-6">
+        <h2 className="text-[13px] text-text-3">Quick start</h2>
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {quick.map((q) => {
+            const qf = fmtOf(q.symbol);
+            return (
+              <button
+                key={q.title}
+                onClick={() => startQuick(q)}
+                className="press rounded-[10px] border border-rule bg-ink-1 px-2.5 py-2.5 text-left"
+              >
+                <div className="text-[13px] font-medium text-text">{q.title}</div>
+                <div className="num mt-0.5 text-[11px] leading-snug text-text-3">
+                  {q.players} players
+                  <br />
+                  {formatMoney(q.sb, qf)}/{formatMoney(q.bb, qf)}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="mt-6">
         <div className="flex items-baseline justify-between">
           <h2 className="text-[15px] font-medium text-text">How many players?</h2>
           <span className="text-[12px] text-text-3">Including you</span>
@@ -131,7 +176,7 @@ export function Home({
               onClick={() => changeN(v)}
               aria-pressed={v === n}
               className={`press num flex h-[54px] items-center justify-center rounded-[10px] border text-[22px] ${
-                v === n ? "border-brass bg-brass text-ink-0" : "border-rule bg-ink-1 text-text"
+                v === n ? "border-brass bg-brass text-on-brass" : "border-rule bg-ink-1 text-text"
               }`}
             >
               {v}
@@ -179,13 +224,12 @@ export function Home({
             <button
               key={a + b}
               onClick={() => (setSbText(a), setBbText(b))}
-              className={`press num h-8 min-w-0 flex-1 truncate rounded-[7px] border text-[12px] ${
+              className={`press num h-8 min-w-0 flex-1 truncate rounded-[7px] border px-1 text-[11px] ${
                 sbText === a && bbText === b ? "border-brass text-brass" : "border-rule text-text-3"
               }`}
             >
               {symbol}
-              {a}/{symbol}
-              {b}
+              {a}/{b}
             </button>
           ))}
         </div>
@@ -256,6 +300,28 @@ export function Home({
         )}
       </section>
 
+      {recent.length > 0 && (
+        <section className="mt-6">
+          <h2 className="text-[13px] text-text-3">Recent sessions</h2>
+          <ul className="mt-2 overflow-hidden rounded-[10px] border border-rule">
+            {recent.map((r) => {
+              const rf = { unit: r.unit, symbol: r.currency };
+              return (
+                <li key={r.date} className="flex items-center justify-between border-b border-rule bg-ink-1 px-4 py-2.5 last:border-0">
+                  <span className="text-[13px] text-text-2">
+                    {new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {r.players} players · {r.hands} hands
+                  </span>
+                  <span className={`num text-[13px] ${r.profit >= 0 ? "text-pos" : "text-neg"}`}>
+                    {r.profit >= 0 ? "+" : "−"}
+                    {formatMoney(Math.abs(r.profit), rf)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       <ol className="mt-7 grid grid-cols-3 gap-3 border-t border-rule pt-4">
         {[
           ["♠", "Record each move", "var(--text-2)"],
@@ -277,7 +343,7 @@ export function Home({
         <button
           onClick={start}
           disabled={!valid}
-          className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[11px] bg-brass text-[15px] font-semibold text-ink-0"
+          className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[11px] bg-brass text-[15px] font-semibold text-on-brass"
         >
           Start game with {n} players{valid && ` · ${formatMoney(mine!, f)}`} <Arrow />
         </button>

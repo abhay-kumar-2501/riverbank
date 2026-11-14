@@ -3,8 +3,20 @@
 
 import type { Street } from "@/lib/poker/game";
 
-export function seatLabel(seat: number, hero: number): string {
-  return seat === hero ? "You" : `Seat ${seat + 1}`;
+export function seatLabel(seat: number, hero: number, names?: string[]): string {
+  if (seat === hero) return "You";
+  return names?.[seat]?.trim() || `Seat ${seat + 1}`;
+}
+
+/** Plain-words read of how someone has played this session, once there's enough to go on. */
+export function playStyle(s: { hands: number; vpip: number; pfr: number } | undefined): string | null {
+  if (!s || s.hands < 5) return null;
+  const vpip = s.vpip / s.hands;
+  const pfr = s.pfr / s.hands;
+  if (pfr >= 0.25) return "Raises often";
+  if (vpip >= 0.45) return "Plays many hands";
+  if (vpip <= 0.15) return "Plays few hands";
+  return "Plays steady";
 }
 
 /** Only the three positions a beginner needs to see on the table. */
@@ -79,8 +91,9 @@ export function movePlain(
   e: { seat: number; type: string; to: number },
   hero: number,
   m: (n: number) => string = String,
+  names?: string[],
 ): string {
-  const who = seatLabel(e.seat, hero);
+  const who = seatLabel(e.seat, hero, names);
   const to = m(e.to);
   switch (e.type) {
     case "fold":

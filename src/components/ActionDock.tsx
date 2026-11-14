@@ -5,6 +5,7 @@ import { movePlain, positionPlain, seatLabel, STREET_CARDS_PLAIN } from "@/lib/c
 import {
   type ActionInput,
   type Game,
+  actingOrder,
   legalActions,
   NEXT_STREET,
   positions,
@@ -88,6 +89,7 @@ export function ActionDock({
   canUndo,
   advice,
   adviceReady,
+  tips = false,
   onAct,
   onShortcut,
   onUndo,
@@ -103,6 +105,8 @@ export function ActionDock({
   advice: Advice | null;
   /** False while the advice is being recalculated for the latest move. */
   adviceReady: boolean;
+  /** Show a short beginner tip for the current step. */
+  tips?: boolean;
   onAct: (a: ActionInput) => void;
   onShortcut: (mode: "fold" | "call") => void;
   onUndo: () => void;
@@ -118,11 +122,15 @@ export function ActionDock({
   const hero = game.config.heroSeat;
   const heroIn = !game.players[hero].folded && !game.players[hero].out;
   const [sizing, setSizing] = useState(false);
+  const [slider, setSlider] = useState(0);
   const m = useMoney();
 
   // Close the sizing row whenever a move is recorded or undone.
   const moveCount = game.log.length;
-  useEffect(() => setSizing(false), [moveCount, game.handNo]);
+  useEffect(() => {
+    setSizing(false);
+    setSlider(0);
+  }, [moveCount, game.handNo]);
 
   const isHeroTurn = game.phase === "betting" && legal?.seat === hero;
   const suggested = isHeroTurn && advice ? suggestedMove(game, advice, m) : null;
@@ -171,18 +179,33 @@ export function ActionDock({
   if (game.phase === "betting" && legal) {
     const p = game.players[legal.seat];
     const raiseWord = legal.isBet ? "Bet" : "Raise";
+    const order = actingOrder(game);
+    const turnsAway = order.indexOf(hero);
+    const sliderStep = Math.max(1, Math.round(game.config.bb / 2));
+    const sliderVal = Math.min(legal.maxTo, Math.max(legal.minTo, slider || presets[0]?.to || legal.minTo));
     return (
       <Dock>
-        {lastMove && (
-          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] text-text-3">
-            <Check /> {movePlain(lastMove, hero, m)}
-          </div>
-        )}
+        <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
+          <span className="flex min-w-0 items-center gap-1.5 truncate text-text-3">
+            {lastMove && (
+              <>
+                <Check /> {movePlain(lastMove, hero, m, game.names)}
+              </>
+            )}
+          </span>
+          {heroIn && turnsAway > 0 && (
+            <span className="shrink-0 font-medium text-brass">
+              Your turn in {turnsAway}
+            </span>
+          )}
+        </div>
+        <UpNext order={order} hero={hero} names={game.names} />
+        {tips && <Tip>{isHeroTurn ? "Followed the gold card? Tap I did this" : "Same chips as the bet = Call · more chips = Raise"}</Tip>}
 
         <div className="mb-2.5 flex items-end justify-between gap-3">
           <div className="min-w-0">
             <div className={`text-[19px] font-semibold leading-tight ${isHeroTurn ? "text-brass" : "text-text"}`}>
-              {isHeroTurn ? "Your move" : `${seatLabel(legal.seat, hero)}'s move`}
+              {isHeroTurn ? "Your move" : `${seatLabel(legal.seat, hero, game.names)}'s move`}
             </div>
             <div className="mt-0.5 truncate text-[12px] text-text-3">
               {[positionPlain(pos[legal.seat]), `${m(p.stack)} left`].filter(Boolean).join(" · ")}
@@ -235,7 +258,25 @@ export function ActionDock({
                 className="press flex h-[56px] w-[52px] shrink-0 flex-col items-center justify-center rounded-[9px] border border-rule bg-ink-2"
               >
                 <span className="text-[16px] leading-tight text-text-2">#</span>
-                <span className="text-[10px] text-text-3">Other</span>
+                <span className="text-[10px] text-text-3">Type</span>
+              </button>
+            </div>
+            <div className="mt-2 flex items-center gap-2 px-1">
+              <input
+                type="range"
+                min={legal.minTo}
+                max={legal.maxTo}
+                step={sliderStep}
+                value={sliderVal}
+                onChange={(e) => setSlider(Number(e.target.value))}
+                className="h-6 min-w-0 flex-1 accent-[var(--brass)]"
+                aria-label="Slide to choose an amount"
+              />
+              <button
+                onClick={() => onAct({ type: legal.isBet ? "bet" : "raise", to: sliderVal })}
+                className="press num h-10 shrink-0 rounded-[8px] bg-brass px-3 text-[13px] font-semibold text-on-brass"
+              >
+                {legal.isBet ? "Bet" : "Raise to"} {m(sliderVal)}
               </button>
             </div>
           </div>
@@ -287,6 +328,7 @@ export function ActionDock({
     const next = NEXT_STREET[game.street]!;
     return (
       <Dock>
+        {tips && <Tip>The dealer turns cards face up · scan them or tap them in</Tip>}
         <div className="mb-3">
           <div className="text-[12px] text-text-3">Betting round over</div>
           <div className="mt-0.5 text-[19px] font-semibold text-text">Add the {next}</div>
@@ -294,7 +336,7 @@ export function ActionDock({
         </div>
         <button
           onClick={onDeal}
-          className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[10px] bg-brass text-[15px] font-semibold text-ink-0"
+          className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[10px] bg-brass text-[15px] font-semibold text-on-brass"
         >
           <CameraIcon /> Scan or pick the {next}
         </button>
@@ -315,6 +357,7 @@ export function ActionDock({
   if (game.phase === "showdown") {
     return (
       <Dock>
+        {tips && <Tip>Players show their cards · tap whoever has the best hand</Tip>}
         <Showdown game={game} onAward={onAward} />
         <div className="mt-1.5 grid grid-cols-[auto] gap-1.5">{undoBtn}</div>
       </Dock>
@@ -325,18 +368,26 @@ export function ActionDock({
   return (
     <Dock>
       <div className="mb-3">
-        <div className="text-[12px] text-text-3">Hand {game.handNo} over</div>
+        <div className="flex items-center justify-between text-[12px] text-text-3">
+          <span>Hand {game.handNo} over</span>
+          {!!game.session?.handDecisions && (
+            <span className="text-brass">
+              Followed {game.session.handFollowed} of {game.session.handDecisions}{" "}
+              {game.session.handDecisions === 1 ? "suggestion" : "suggestions"}
+            </span>
+          )}
+        </div>
         <div className="num mt-0.5 text-[19px] text-text">
           {game.payouts?.length
             ? game.payouts
-                .map((w) => `${seatLabel(w.seat, hero)} ${w.seat === hero ? "win" : "wins"} ${m(w.amount)}`)
+                .map((w) => `${seatLabel(w.seat, hero, game.names)} ${w.seat === hero ? "win" : "wins"} ${m(w.amount)}`)
                 .join(" · ")
             : game.result}
         </div>
       </div>
       <button
         onClick={onNextHand}
-        className="press h-[56px] w-full rounded-[10px] bg-brass text-[15px] font-semibold text-ink-0"
+        className="press h-[56px] w-full rounded-[10px] bg-brass text-[15px] font-semibold text-on-brass"
       >
         Start next hand
       </button>
@@ -345,6 +396,41 @@ export function ActionDock({
         <div className="flex items-center justify-end text-[11px] text-text-3">Dealer moves one seat left</div>
       </div>
     </Dock>
+  );
+}
+
+function Tip({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mb-2 flex items-start gap-2 rounded-[9px] bg-brass-dim px-2.5 py-1.5 text-[11.5px] leading-snug text-text-2">
+      <span className="mt-px text-brass">✦</span>
+      <span>{children}</span>
+    </div>
+  );
+}
+
+/** Who acts next, left to right. The current player is first. */
+function UpNext({ order, hero, names }: { order: number[]; hero: number; names?: string[] }) {
+  if (order.length < 2) return null;
+  return (
+    <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] [scrollbar-width:none]">
+      <span className="mr-0.5 shrink-0 text-text-3">Up next</span>
+      {order.slice(0, 6).map((seat, i) => (
+        <span key={seat} className="flex shrink-0 items-center gap-1">
+          {i > 0 && <span className="text-text-3">›</span>}
+          <span
+            className={`rounded-full border px-2 leading-[20px] ${
+              i === 0
+                ? "border-brass bg-brass-dim text-text"
+                : seat === hero
+                  ? "border-brass/60 text-brass"
+                  : "border-rule text-text-2"
+            }`}
+          >
+            {seatLabel(seat, hero, names)}
+          </span>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -374,14 +460,22 @@ function SuggestionCard({
   return (
     <div className="flex items-center gap-3 rounded-[12px] border border-brass/40 bg-brass-dim py-2 pl-3 pr-2">
       <div className="min-w-0 flex-1">
-        <div className="text-[10px] font-semibold tracking-[0.14em] text-brass">SUGGESTED</div>
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-brass">
+          SUGGESTED
+          {advice.kind && advice.kind !== "value" && (
+            <span className="rounded-full border border-brass/50 px-1.5 text-[9px] tracking-[0.06em]">
+              {advice.kind === "bluff" ? "BLUFF" : "BET ON A DRAW"}
+              {advice.foldChance != null && ` · THEY FOLD ~${Math.round(advice.foldChance * 100)}%`}
+            </span>
+          )}
+        </div>
         <div className="num text-[16px] font-semibold leading-tight text-text">{move.text}</div>
         <div className="line-clamp-2 text-[11px] leading-snug text-text-2">{advice.reason}</div>
       </div>
       <button
         onClick={onDo}
         disabled={!ready}
-        className="press flex h-[46px] shrink-0 items-center gap-1.5 rounded-[9px] bg-brass px-4 text-[14px] font-semibold text-ink-0"
+        className="press flex h-[46px] shrink-0 items-center gap-1.5 rounded-[9px] bg-brass px-4 text-[14px] font-semibold text-on-brass"
         title="Key S"
       >
         <Check /> I did this
@@ -484,7 +578,7 @@ function Showdown({ game, onAward }: { game: Game; onAward: (pot: number, winner
               split.includes(s) ? "border-brass bg-brass-dim text-brass" : "border-rule bg-ink-2 text-text"
             }`}
           >
-            {seatLabel(s, hero)}
+            {seatLabel(s, hero, game.names)}
           </button>
         ))}
       </div>
@@ -496,7 +590,7 @@ function Showdown({ game, onAward }: { game: Game; onAward: (pot: number, winner
             setSplit([]);
             setSplitMode(false);
           }}
-          className="press mt-1.5 h-11 w-full rounded-[8px] bg-brass text-[14px] font-semibold text-ink-0"
+          className="press mt-1.5 h-11 w-full rounded-[8px] bg-brass text-[14px] font-semibold text-on-brass"
         >
           Split {split.length > 1 ? `${split.length} ways` : ""}
         </button>

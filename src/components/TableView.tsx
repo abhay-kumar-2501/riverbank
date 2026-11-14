@@ -1,6 +1,6 @@
 "use client";
 
-import { actionPlain, seatBadge, seatLabel } from "@/lib/copy";
+import { actionPlain, playStyle, seatBadge, seatLabel } from "@/lib/copy";
 import { useMoney } from "@/lib/money";
 import { type Game, positions, potTotal } from "@/lib/poker/game";
 import { seatPoint, towardCenter } from "@/lib/seatLayout";
@@ -47,25 +47,32 @@ export function TableView({
       </div>
 
       {game.players.map((p) => {
-        const pt = seatPoint(p.seat, hero, n, 42, 41);
+        const pt = seatPoint(p.seat, hero, n, dense ? 40 : 42, 41);
         const betPt = towardCenter(p.seat, hero, n, 0.62, 42, 41);
         const isHero = p.seat === hero;
         const isTurn = game.toAct === p.seat && game.phase === "betting";
         const badge = seatBadge(pos[p.seat]);
         const said = p.out ? "Sitting out" : p.allIn && !p.lastAction ? "All-in" : actionPlain(p.lastAction, m);
+        const style = isHero ? null : playStyle(game.stats?.[p.seat]);
+        const name = seatLabel(p.seat, hero, game.names);
         return (
           <div key={p.seat}>
             <button
               onClick={() => onSeatTap(p.seat)}
-              className={`press absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-start rounded-[8px] border px-1.5 py-1 ${
-                isTurn ? "to-act border-brass bg-ink-2" : isHero ? "border-rule-strong bg-ink-2" : "border-rule bg-ink-1"
+              className={`press absolute flex flex-col items-start rounded-[9px] border px-1.5 py-1 transition-transform ${
+                isTurn ? "to-act z-10 border-brass bg-ink-2" : isHero ? "border-rule-strong bg-ink-2" : "border-rule bg-ink-1"
               } ${p.folded || p.out ? "opacity-35" : ""}`}
-              style={{ left: `${pt.x}%`, top: `${pt.y}%`, width: dense ? 70 : 76 }}
-              aria-label={`${seatLabel(p.seat, hero)}, ${p.stack} chips. Tap to change chips`}
+              style={{
+                left: `${pt.x}%`,
+                top: `${pt.y}%`,
+                width: dense ? 68 : 78,
+                transform: `translate(-50%, -50%) scale(${isTurn ? 1.1 : 1})`,
+              }}
+              aria-label={`${name}, ${m(p.stack)}. Tap to name or change money`}
             >
               <div className="flex w-full items-center justify-between gap-1">
                 <span className={`truncate text-[11px] font-semibold ${isHero ? "text-brass" : "text-text"}`}>
-                  {seatLabel(p.seat, hero)}
+                  {name}
                 </span>
                 {badge && (
                   <span
@@ -80,8 +87,10 @@ export function TableView({
               <div className={`num text-[13px] leading-tight ${p.allIn ? "text-brass" : "text-text-2"}`}>
                 {p.out ? "—" : m(p.stack)}
               </div>
-              <div className={`w-full truncate text-left text-[10px] leading-tight ${tone(p.lastAction)}`}>
-                {said ?? " "}
+              <div
+                className={`w-full truncate text-left text-[10px] leading-tight ${said ? tone(p.lastAction) : "italic text-text-3"}`}
+              >
+                {said ?? style ?? "\u00a0"}
               </div>
               {strongSeats?.has(p.seat) && !p.folded && (
                 <span className="absolute -bottom-2 right-1 rounded-full border border-neg/50 bg-ink-0 px-1.5 text-[9px] font-semibold leading-[14px] text-neg">

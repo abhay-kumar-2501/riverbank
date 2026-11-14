@@ -154,7 +154,7 @@ export function CardPicker({
         <button
           onClick={() => onConfirm(cards)}
           disabled={cards.length !== count}
-          className="press h-11 rounded-[8px] bg-brass text-[12px] font-semibold tracking-[0.1em] text-ink-0"
+          className="press h-11 rounded-[8px] bg-brass text-[12px] font-semibold tracking-[0.1em] text-on-brass"
         >
           Done
         </button>

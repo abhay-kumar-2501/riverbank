@@ -41,7 +41,7 @@ export function Sheet({
           <h2 className="cap !text-text-2">{title}</h2>
           {right}
         </div>
-        {children}
+        <div className="max-h-[78dvh] overflow-y-auto overscroll-contain">{children}</div>
       </div>
     </div>
   );

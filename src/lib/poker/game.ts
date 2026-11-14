@@ -72,6 +72,78 @@ export interface Game {
   result: string | null;
   /** Amount each winner collected, for display. */
   payouts?: { seat: number; amount: number }[];
+  /** Session tendencies per seat, built from completed hands. */
+  stats?: SeatStats[];
+  /** Optional nicknames per seat ("Mike", "Blue shirt"). */
+  names?: string[];
+  /** Your running results this session. */
+  session?: Session;
+}
+
+export interface Session {
+  /** Everything you've brought to the table, top-ups included. */
+  buyIn: number;
+  /** Your profit after each finished hand. */
+  results: number[];
+  biggestPot: number;
+  /** Your decisions where a suggestion was shown, and how many matched it. */
+  decisions: number;
+  followed: number;
+  handDecisions: number;
+  handFollowed: number;
+}
+
+function newSession(buyIn: number): Session {
+  return { buyIn, results: [], biggestPot: 0, decisions: 0, followed: 0, handDecisions: 0, handFollowed: 0 };
+}
+
+function sessionOf(g: Game): Session {
+  g.session ??= newSession(g.config.startStacks?.[g.config.heroSeat] ?? g.config.startStack);
+  return g.session;
+}
+
+/** Called once when a hand is fully paid out. */
+function closeHandResults(g: Game): void {
+  const s = sessionOf(g);
+  s.biggestPot = Math.max(s.biggestPot, potTotal(g));
+  s.results.push(g.players[g.config.heroSeat].stack - s.buyIn);
+}
+
+/** Your session profit right now (chips in the current pot count as still yours). */
+export function sessionProfit(g: Game): number {
+  const buyIn = g.session?.buyIn ?? g.config.startStacks?.[g.config.heroSeat] ?? g.config.startStack;
+  const me = g.players[g.config.heroSeat];
+  return me.stack + (g.phase === "complete" ? 0 : me.committed) - buyIn;
+}
+
+export interface SeatStats {
+  seat: number;
+  /** Hands dealt in. */
+  hands: number;
+  /** Hands where they chose to put chips in before the flop (blinds don't count). */
+  vpip: number;
+  /** Hands where they bet or raised before the flop. */
+  pfr: number;
+}
+
+/** Adds the hand in `g.log` to each dealt-in player's session stats. */
+function recordStats(g: Game): void {
+  if (!g.log.length) return;
+  const stats =
+    g.stats && g.stats.length === g.players.length
+      ? g.stats
+      : g.players.map((p) => ({ seat: p.seat, hands: 0, vpip: 0, pfr: 0 }));
+  const dealt = new Set(g.log.map((e) => e.seat));
+  for (const p of g.players) if (!p.out) dealt.add(p.seat);
+  for (const seat of dealt) {
+    const pre = g.log.filter((e) => e.seat === seat && e.street === "preflop");
+    const raised = pre.some((e) => e.type === "raise" || e.type === "bet");
+    const voluntary = raised || pre.some((e) => e.type === "call");
+    stats[seat].hands += 1;
+    if (voluntary) stats[seat].vpip += 1;
+    if (raised) stats[seat].pfr += 1;
+  }
+  g.stats = stats;
 }
 
 export const NEXT_STREET: Record<Street, Street | null> = {
@@ -225,6 +297,7 @@ export function createGame(config: Config, button?: number): Game {
 /** Start the next hand. `moveButton` is false only for the very first hand. */
 export function startHand(prev: Game, moveButton = true): Game {
   const g = clone(prev);
+  if (moveButton) recordStats(g);
   for (const p of g.players) {
     p.bet = 0;
     p.committed = 0;
@@ -242,6 +315,9 @@ export function startHand(prev: Game, moveButton = true): Game {
   g.pots = [];
   g.result = null;
   g.payouts = [];
+  const sess = sessionOf(g);
+  sess.handDecisions = 0;
+  sess.handFollowed = 0;
 
   const dealt = g.players.filter(dealtIn);
   if (dealt.length < 2) {
@@ -284,6 +360,7 @@ function awardUncontested(g: Game): Game {
   g.phase = "complete";
   g.toAct = null;
   g.result = winsText(g, winner.seat, total);
+  closeHandResults(g);
   g.payouts = [{ seat: winner.seat, amount: total }];
   return g;
 }
@@ -342,6 +419,7 @@ function maybeFinish(g: Game): Game {
       .map(([seat, amt]) => winsText(g, Number(seat), amt))
       .join(" · ");
     g.payouts = Object.entries(won).map(([seat, amount]) => ({ seat: Number(seat), amount }));
+    closeHandResults(g);
   }
   return g;
 }
@@ -352,6 +430,18 @@ export interface ActionInput {
   type: ActionType;
   /** For bet/raise: the street total to raise to. */
   to?: number;
+}
+
+/** Who acts next, in order, if nobody raises: the current player first. */
+export function actingOrder(g: Game): number[] {
+  if (g.phase !== "betting" || g.toAct === null) return [];
+  const n = g.players.length;
+  const out: number[] = [];
+  for (let k = 0; k < n; k++) {
+    const p = g.players[(g.toAct + k) % n];
+    if (needsToAct(g, p)) out.push(p.seat);
+  }
+  return out;
 }
 
 export function legalActions(g: Game) {
@@ -473,10 +563,34 @@ export function setBlinds(prev: Game, sb: number, bb: number): Game {
   return g;
 }
 
+export function setName(prev: Game, seat: number, name: string): Game {
+  const g = clone(prev);
+  const names = g.names ?? g.players.map(() => "");
+  names[seat] = name.trim().slice(0, 14);
+  g.names = names;
+  return g;
+}
+
+/** Notes whether your move matched the suggestion shown at the time. */
+export function recordDecision(prev: Game, followed: boolean): Game {
+  const g = clone(prev);
+  const s = sessionOf(g);
+  s.decisions += 1;
+  s.handDecisions += 1;
+  if (followed) {
+    s.followed += 1;
+    s.handFollowed += 1;
+  }
+  return g;
+}
+
 export function setStack(prev: Game, seat: number, stack: number): Game {
   const g = clone(prev);
   const p = g.players[seat];
+  const before = p.stack;
   p.stack = Math.max(0, Math.round(stack));
+  // Changing your own money is a top-up or cash-out, not a win or loss.
+  if (seat === g.config.heroSeat) sessionOf(g).buyIn += p.stack - before;
   if (p.stack > 0 && p.allIn && g.phase !== "complete") p.allIn = false;
   return g;
 }

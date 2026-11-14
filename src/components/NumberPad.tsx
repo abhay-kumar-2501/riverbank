@@ -99,7 +99,7 @@ export function NumberPad({
       <button
         disabled={!valid}
         onClick={() => onConfirm(value)}
-        className="press mt-2 h-[52px] w-full rounded-[10px] bg-brass text-[15px] font-semibold text-ink-0"
+        className="press mt-2 h-[52px] w-full rounded-[10px] bg-brass text-[15px] font-semibold text-on-brass"
       >
         {confirmLabel(value)}
       </button>

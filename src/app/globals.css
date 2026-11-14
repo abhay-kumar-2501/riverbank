@@ -6,30 +6,67 @@
  * Color carries meaning only (to act, positive, negative), never decoration.
  */
 :root {
-  --ink-0: #07080a;        /* page */
-  --ink-1: #0d0f12;        /* raised surface */
-  --ink-2: #13161a;        /* control */
-  --ink-3: #1b1f25;        /* control hover / pressed */
-  --rule: #23282f;         /* hairline */
-  --rule-strong: #323943;
-  --text: #e9e7e2;         /* warm off-white */
-  --text-2: #a3a7ad;
-  --text-3: #6b7178;
-  --brass: #c9a961;        /* the accent: to-act, primary */
-  --brass-dim: rgba(201, 169, 97, 0.14);
-  --pos: #4fb38a;          /* call / profit */
-  --pos-dim: rgba(79, 179, 138, 0.14);
-  --neg: #d9614f;          /* fold / loss */
-  --neg-dim: rgba(217, 97, 79, 0.13);
-  --felt-a: #0f1d17;
-  --felt-b: #0a0d0c;
+  /*
+   * Riverbank palette: an evening card room, not a trading floor.
+   * Deep forest green says money and calm (and felt), warm ivory text feels
+   * like paper and candlelight, honey gold marks what matters. Fold is a soft
+   * terracotta rather than alarm red, so a loss never feels like an error.
+   */
+  --ink-0: #0b1613;        /* page: deep forest */
+  --ink-1: #10201b;        /* raised surface */
+  --ink-2: #152a23;        /* control */
+  --ink-3: #1c352c;        /* pressed */
+  --rule: #22392f;         /* hairline */
+  --rule-strong: #2f4b3f;
+  --text: #f4ede0;         /* warm ivory */
+  --text-2: #c2baa9;
+  --text-3: #8d9a90;       /* sage grey */
+  --gold-rgb: 232 185 94;
+  --brass: rgb(var(--gold-rgb));          /* honey gold: your turn, primary */
+  --brass-dim: rgb(var(--gold-rgb) / 0.14);
+  --pos: #66c9a2;          /* call / gain: jade */
+  --pos-dim: rgb(102 201 162 / 0.14);
+  --neg: #ea8c6e;          /* fold / loss: terracotta */
+  --neg-dim: rgb(234 140 110 / 0.14);
+  --felt-a: #164536;
+  --felt-b: #0b1813;
 
-  /* Four-color deck, muted for dark UI */
-  --suit-s: #1d2126;
-  --suit-h: #b8352b;
-  --suit-d: #2c5ea8;
-  --suit-c: #2f7a52;
-  --card-face: #f2efe8;
+  /* Four-colour deck, warm and legible on dark green */
+  --suit-s: #1d2925;
+  --suit-h: #c2453a;
+  --suit-d: #2c69ad;
+  --suit-c: #2a7d55;
+  --card-face: #fbf6ec;
+  --on-brass: #0b1613;     /* text on gold buttons */
+}
+
+/* Daylight: ivory paper, forest ink, a light sage felt. */
+:root[data-theme="light"] {
+  --ink-0: #f6f1e7;
+  --ink-1: #fffaf1;
+  --ink-2: #efe8da;
+  --ink-3: #e4dccb;
+  --rule: #ddd3c0;
+  --rule-strong: #c9bda5;
+  --text: #1b2b24;
+  --text-2: #4a5850;
+  --text-3: #66726a;
+  --gold-rgb: 143 100 14;
+  --pos: #1c7c55;
+  --pos-dim: rgb(28 124 85 / 0.12);
+  --neg: #b04a30;
+  --neg-dim: rgb(176 74 48 / 0.12);
+  --felt-a: #d6e8dc;
+  --felt-b: #c2dccb;
+  --on-brass: #fffaf1;
+}
+
+/* Larger text: scale the whole interface, keep it filling the screen. */
+:root[data-text="large"] {
+  --zoom: 1.12;
+}
+body {
+  zoom: var(--zoom, 1);
 }
 
 @theme inline {
@@ -44,6 +81,7 @@
   --color-text-3: var(--text-3);
   --color-brass: var(--brass);
   --color-brass-dim: var(--brass-dim);
+  --color-on-brass: var(--on-brass);
   --color-pos: var(--pos);
   --color-pos-dim: var(--pos-dim);
   --color-neg: var(--neg);
@@ -104,18 +142,18 @@ body {
 
 .felt {
   background:
-    radial-gradient(ellipse at 50% 40%, rgba(201, 169, 97, 0.05), transparent 60%),
+    radial-gradient(ellipse at 50% 40%, rgb(var(--gold-rgb) / 0.06), transparent 60%),
     radial-gradient(ellipse at center, var(--felt-a), var(--felt-b) 75%);
   box-shadow:
-    inset 0 0 0 1px rgba(201, 169, 97, 0.22),
+    inset 0 0 0 1px rgb(var(--gold-rgb) / 0.28),
     inset 0 0 0 7px var(--ink-0),
     inset 0 0 0 8px var(--rule),
-    inset 0 30px 80px rgba(0, 0, 0, 0.55);
+    inset 0 30px 80px rgba(0, 0, 0, 0.45);
 }
 
 @keyframes to-act-pulse {
-  0%, 100% { box-shadow: 0 0 0 1px var(--brass), 0 0 0 0 rgba(201, 169, 97, 0.35); }
-  50% { box-shadow: 0 0 0 1px var(--brass), 0 0 0 5px rgba(201, 169, 97, 0); }
+  0%, 100% { box-shadow: 0 0 0 1px var(--brass), 0 0 0 0 rgb(var(--gold-rgb) / 0.4); }
+  50% { box-shadow: 0 0 0 1px var(--brass), 0 0 0 5px rgb(var(--gold-rgb) / 0); }
 }
 .to-act {
   animation: to-act-pulse 1.6s ease-in-out infinite;
@@ -139,9 +177,14 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .to-act, .sheet-up, .fade-in { animation: none; }
-  .to-act { box-shadow: 0 0 0 1px var(--brass), 0 0 0 4px rgba(201, 169, 97, 0.25); }
+  .to-act { box-shadow: 0 0 0 1px var(--brass), 0 0 0 4px rgb(var(--gold-rgb) / 0.3); }
 }
 
 .safe-bottom {
   padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* Display serif: soft, rounded terminals read friendly rather than formal. */
+.font-display {
+  font-variation-settings: "SOFT" 100, "opsz" 96;
 }

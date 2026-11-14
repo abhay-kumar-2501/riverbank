@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { GLOSSARY, seatLabel } from "@/lib/copy";
 import type { AnalyzeResponse } from "@/lib/useAnalysis";
 import { ADVICE_TONE, pct, signed } from "./HeroHud";
@@ -28,12 +29,17 @@ export function ExplainSheet({
   onClose,
   data,
   hero,
+  heroBet = 0,
+  names,
   opponents,
 }: {
   open: boolean;
   onClose: () => void;
   data: AnalyzeResponse | null;
   hero: number;
+  /** What you've already put in this round; option amounts are chips added now. */
+  heroBet?: number;
+  names?: string[];
   opponents: number;
 }) {
   const m = useMoney();
@@ -86,6 +92,37 @@ export function ExplainSheet({
           )}
         </div>
 
+        {data.options && data.options.length > 1 && (
+          <div className="mt-4">
+            <div className="cap mb-1.5">Your options · average result</div>
+            <ul className="overflow-hidden rounded-[8px] border border-rule">
+              {data.options.map((o, i) => (
+                <li
+                  key={`${o.action}-${o.amount}`}
+                  className={`flex items-center justify-between border-b border-rule px-3 py-2 last:border-0 ${
+                    i === 0 ? "bg-brass-dim" : "bg-ink-2"
+                  }`}
+                >
+                  <span className="text-[13px] text-text">
+                    {OPTION_WORD[o.action]}
+                    {o.amount > 0 ? ` ${m(o.action === "raise" || o.action === "bet" ? heroBet + o.amount : o.amount)}` : ""}
+                    {o.foldChance != null && (
+                      <span className="text-text-3"> · they fold ~{Math.round(o.foldChance * 100)}%</span>
+                    )}
+                  </span>
+                  <span className={`num text-[13px] ${o.ev >= 0 ? "text-pos" : "text-neg"}`}>{signed(o.ev, m)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {data.inPosition != null && (
+          <p className="mt-3 text-[12px] text-text-2">
+            {data.inPosition ? "You act last after the flop · an advantage" : "You act before them after the flop · play a little tighter"}
+          </p>
+        )}
+
         {reads.length > 0 && (
           <div className="mt-4">
             <div className="cap mb-1.5">What their bets suggest</div>
@@ -93,7 +130,7 @@ export function ExplainSheet({
               {reads.map((r) => (
                 <li key={r.seat} className="flex items-start justify-between gap-3 rounded-[8px] border border-rule bg-ink-2 px-3 py-2">
                   <div className="min-w-0">
-                    <div className="text-[13px] font-medium text-text">{seatLabel(r.seat, hero)}</div>
+                    <div className="text-[13px] font-medium text-text">{seatLabel(r.seat, hero, names)}</div>
                     <div className="text-[12px] text-text-3">{r.summary}</div>
                   </div>
                   <span className={`shrink-0 text-[12px] font-medium ${strengthTone(r.rangeShare)}`}>
@@ -106,12 +143,20 @@ export function ExplainSheet({
         )}
 
         <p className="mt-4 text-[11px] leading-relaxed text-text-3">
-          A learning guide, not a guarantee · can&apos;t see bluffs
+          A learning guide, not a guarantee · reads are estimates
         </p>
       </div>
     </Sheet>
   );
 }
+
+const OPTION_WORD: Record<string, string> = {
+  fold: "Fold",
+  check: "Check",
+  call: "Call",
+  bet: "Bet",
+  raise: "Raise to",
+};
 
 export function strengthWord(share: number): string {
   if (share < 0.1) return "Likely strong";
@@ -132,5 +177,52 @@ function Fact({ label, value, note, small }: { label: string; value: string; not
       <div className={`mt-0.5 text-text ${small ? "text-[13px] font-medium" : "num text-[18px]"}`}>{value}</div>
       <div className="mt-0.5 text-[11px] leading-snug text-text-3">{note}</div>
     </div>
+  );
+}
+
+const TOUR = [
+  { suit: "♠", color: "var(--text)", title: "Record each move", body: "When someone acts, tap what they did · Fold, Call or Raise" },
+  { suit: "♥", color: "var(--suit-h)", title: "Add the cards", body: "Tap your 2 cards · when shared cards land, scan or tap them" },
+  { suit: "♦", color: "var(--suit-d)", title: "Follow the gold card", body: "On your turn we suggest a move · tap I did this if you follow it" },
+  { suit: "♣", color: "var(--suit-c)", title: "Handy shortcuts", body: "All fold to me skips ahead · Undo fixes slips · tap a seat to add a name" },
+];
+
+/** Four-card welcome tour shown the first time a table opens. */
+export function TourSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (open) setI(0);
+  }, [open]);
+  const step = TOUR[i];
+  const last = i === TOUR.length - 1;
+  return (
+    <Sheet open={open} onClose={onClose} title={`How it works · ${i + 1} of ${TOUR.length}`}>
+      <div className="flex min-h-[170px] flex-col items-center justify-center px-4 text-center">
+        <div
+          className="flex h-16 w-12 items-center justify-center rounded-[6px] text-[28px] shadow-lg"
+          style={{ background: "var(--card-face)", color: step.color === "var(--text)" ? "var(--suit-s)" : step.color }}
+        >
+          {step.suit}
+        </div>
+        <div className="mt-4 font-display text-[24px] leading-tight text-text">{step.title}</div>
+        <p className="mt-1.5 max-w-[30ch] text-[14px] leading-relaxed text-text-2">{step.body}</p>
+      </div>
+      <div className="mb-3 flex justify-center gap-1.5">
+        {TOUR.map((_, k) => (
+          <span key={k} className={`h-1.5 rounded-full transition-all ${k === i ? "w-5 bg-brass" : "w-1.5 bg-rule-strong"}`} />
+        ))}
+      </div>
+      <div className="grid grid-cols-[auto_1fr] gap-2">
+        <button onClick={onClose} className="press h-[50px] rounded-[10px] border border-rule px-4 text-[14px] text-text-2">
+          Skip
+        </button>
+        <button
+          onClick={() => (last ? onClose() : setI(i + 1))}
+          className="press h-[50px] rounded-[10px] bg-brass text-[15px] font-semibold text-on-brass"
+        >
+          {last ? "Start playing" : "Next"}
+        </button>
+      </div>
+    </Sheet>
   );
 }

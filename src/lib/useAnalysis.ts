@@ -13,6 +13,18 @@ export interface AnalyzeInput {
   /** This hand's actions, so the engine can narrow each opponent's likely hands. */
   history?: { seat: number; street: string; type: string; to: number }[];
   heroSeat?: number;
+  buttonSeat?: number;
+  /** Seats dealt into this hand, folded ones included. */
+  liveSeats?: number[];
+  playerStats?: { seat: number; hands: number; vpip: number; pfr: number }[];
+}
+
+export interface PlayOption {
+  action: "fold" | "check" | "call" | "bet" | "raise";
+  amount: number;
+  /** Average chips this option wins (negative = loses). */
+  ev: number;
+  foldChance?: number;
 }
 
 export interface SeatRead {
@@ -46,7 +58,14 @@ export interface AnalyzeResponse {
     label: string;
     reason: string;
     sizeTo?: number;
+    kind?: "value" | "semi-bluff" | "bluff";
+    foldChance?: number;
+    breakEvenFold?: number;
   };
+  inPosition?: boolean | null;
+  options?: PlayOption[];
+  equityMargin?: number;
+  exact?: boolean;
   ms: number;
 }
 
