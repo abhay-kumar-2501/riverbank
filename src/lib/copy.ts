@@ -129,7 +129,10 @@ export const GLOSSARY: GlossaryEntry[] = [
   { term: "Pot", meaning: "Every chip bet this hand · goes to the winner" },
   { term: "Flop, turn, river", meaning: "Shared cards · 3, then 1, then 1 · used with your own 2" },
   { term: "Chance to win", meaning: "How often your hand wins from here" },
-  { term: "Break-even", meaning: "Chance to win a call needs to pay off over time" },
-  { term: "Calling earns", meaning: "Average chips gained or lost by calling" },
-  { term: "Helpful cards", meaning: "Unseen cards that would improve your hand" },
+  { term: "Calling needs", meaning: "Win at least this often and calling pays off over time · Free when there's no bet" },
+  { term: "If you call, avg.", meaning: "What a call gains or loses on average, played many times" },
+  { term: "Cards that help", meaning: "Cards still in the deck that would improve your hand · counted after the flop" },
+  { term: "Your hand beats X%", meaning: "How your 2 cards rank against every possible starting hand · higher is better" },
+  { term: "Average", meaning: "How often a random hand wins at this table · beat it and you're ahead" },
+  { term: "Bluff", meaning: "Betting a weak hand so others fold a better one" },
 ];

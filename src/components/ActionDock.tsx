@@ -470,7 +470,6 @@ function SuggestionCard({
           {advice.kind && advice.kind !== "value" && (
             <span className="rounded-full border border-brass/50 px-1.5 text-[9px] tracking-[0.06em]">
               {advice.kind === "bluff" ? "BLUFF" : "BET ON A DRAW"}
-              {advice.foldChance != null && ` · THEY FOLD ~${Math.round(advice.foldChance * 100)}%`}
             </span>
           )}
         </div>

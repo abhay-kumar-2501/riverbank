@@ -62,28 +62,24 @@ export function ExplainSheet({
             value={pct(data.equity)}
             note={
               ranged
-                ? `Vs random cards: ${pct(data.equityVsRandom)} · their bets suggest strength`
+                ? `Against any cards: ${pct(data.equityVsRandom)} · their bets point to stronger hands`
                 : `Vs ${opponents} ${opponents === 1 ? "player" : "players"}, any cards`
             }
           />
           <Fact label="Your hand right now" value={data.handName} note="Best hand so far" small />
           <Fact
-            label="Break-even"
-            value={pct(data.potOdds)}
-            note={
-              data.potOdds == null
-                ? "Nothing to call"
-                : "Win more often than this and a call pays"
-            }
+            label="Calling needs"
+            value={data.potOdds == null ? "Free" : pct(data.potOdds)}
+            note={data.potOdds == null ? "No bet to match" : "Win at least this often and calling pays off"}
           />
           <Fact
-            label="Calling earns"
-            value={data.callEv == null ? "—" : signed(data.callEv, m)}
-            note="Average gain or loss from a call"
+            label="If you call, avg."
+            value={data.callEv == null ? "No bet" : signed(data.callEv, m)}
+            note="What a call gains or loses on average"
           />
           {data.outs && (
             <Fact
-              label="Helpful cards"
+              label="Cards that help"
               value={`${data.outs.total} cards`}
               note={`${pct(data.outs.nextCard)} on the next card${
                 data.outs.byRiver !== data.outs.nextCard ? ` · ${pct(data.outs.byRiver)} by the last card` : ""
@@ -94,7 +90,7 @@ export function ExplainSheet({
 
         {data.options && data.options.length > 1 && (
           <div className="mt-4">
-            <div className="cap mb-1.5">Your options · average result</div>
+            <div className="cap mb-1.5">Your options · average win or loss</div>
             <ul className="overflow-hidden rounded-[8px] border border-rule">
               {data.options.map((o, i) => (
                 <li
@@ -107,7 +103,7 @@ export function ExplainSheet({
                     {OPTION_WORD[o.action]}
                     {o.amount > 0 ? ` ${m(o.action === "raise" || o.action === "bet" ? heroBet + o.amount : o.amount)}` : ""}
                     {o.foldChance != null && (
-                      <span className="text-text-3"> · they fold ~{Math.round(o.foldChance * 100)}%</span>
+                      <span className="text-text-3"> · they fold about {Math.round(o.foldChance * 100)}%</span>
                     )}
                   </span>
                   <span className={`num text-[13px] ${o.ev >= 0 ? "text-pos" : "text-neg"}`}>{signed(o.ev, m)}</span>
@@ -119,7 +115,7 @@ export function ExplainSheet({
 
         {data.inPosition != null && (
           <p className="mt-3 text-[12px] text-text-2">
-            {data.inPosition ? "You act last after the flop · an advantage" : "You act before them after the flop · play a little tighter"}
+            {data.inPosition ? "You act last after the flop · an advantage" : "You act before them after the flop · play fewer hands"}
           </p>
         )}
 
@@ -184,7 +180,7 @@ const TOUR = [
   { suit: "♠", color: "var(--text)", title: "Record each move", body: "When someone acts, tap what they did · Fold, Call or Raise" },
   { suit: "♥", color: "var(--suit-h)", title: "Add the cards", body: "Tap your 2 cards · when shared cards land, scan or tap them" },
   { suit: "♦", color: "var(--suit-d)", title: "Follow the gold card", body: "On your turn we suggest a move · tap I did this if you follow it" },
-  { suit: "♣", color: "var(--suit-c)", title: "Handy shortcuts", body: "All fold to me skips ahead · Undo fixes slips · tap a seat to add a name" },
+  { suit: "♣", color: "var(--suit-c)", title: "Handy shortcuts", body: "All fold to me · records everyone before you folding · Undo fixes slips · tap a seat to name it" },
 ];
 
 /** Four-card welcome tour shown the first time a table opens. */

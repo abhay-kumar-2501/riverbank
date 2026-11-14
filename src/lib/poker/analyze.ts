@@ -215,15 +215,16 @@ export function adviseAction(
 
   // Phrase style: short fragments joined by " · ", no ending period.
   const win = `You win ${pct(equity)}`;
-  const average = `average hand wins ${pct(fairShare)}`;
+  // "You win 40% (average 17%)": your chance next to an average hand's at this table.
+  const vsAverage = `You win ${pct(equity)} (average ${pct(fairShare)})`;
   const need = pct(potOdds);
-  const needToCall = `Need to win ${need} to call`;
+  const needToCall = `${win} · calling needs ${need}`;
 
   /** Bet/raise advice sized in chips to add now, capped at the stack. */
   const aggressive = (action: "bet" | "raise", amount: number, reason: string): Advice => {
     const size = Math.max(1, Math.min(heroStack, Math.round(amount)));
     if (size >= heroStack) {
-      return { action, label: "All-in", sizeTo: heroStack, reason: `${win} · pot is big next to your chips` };
+      return { action, label: "All-in", sizeTo: heroStack, reason: `${win} · the pot is big next to your money` };
     }
     return { action, label: action === "bet" && street !== "preflop" ? "Bet" : "Raise", sizeTo: size, reason };
   };
@@ -239,36 +240,36 @@ export function adviseAction(
     if (toCall <= 0) {
       // Big blind's option after everyone just called.
       return edge >= 0.1
-        ? aggressive("raise", pot, `${win} · ${average} · ahead`)
-        : check(`${win} · ${average} · see the flop free`);
+        ? aggressive("raise", pot, `${vsAverage} · ahead`)
+        : check("No one raised · see the first 3 shared cards free");
     }
     const bigCall = call >= heroStack * 0.25;
     if (bigCall) {
-      const big = `Big share of your chips · need ${need} · you win ${pct(equity)}`;
+      const big = `Big part of your money · you win ${pct(equity)} · need ${need}`;
       if (equity >= potOdds + 0.2 && heroStack > call) return aggressive("raise", heroStack, big);
       if (equity >= potOdds) return callAdvice(big);
-      return fold(`${big} · short`);
+      return fold(`Big part of your money · you win only ${pct(equity)} · need ${need}`);
     }
-    if (edge >= 0.08 && heroStack > call) return aggressive("raise", call + (pot + call), `${win} · ${average} · well ahead`);
-    if (edge >= 0.01) return callAdvice(`${win} · ${average} · a little ahead`);
-    return fold(`${win} · ${average} · ${edge >= -0.02 ? "close, not enough" : "not enough"}`);
+    if (edge >= 0.08 && heroStack > call) return aggressive("raise", call + (pot + call), `${vsAverage} · well ahead`);
+    if (edge >= 0.01) return callAdvice(`${vsAverage} · a little ahead`);
+    return fold(`${vsAverage} · ${edge >= -0.02 ? "close, not enough" : "not enough"}`);
   }
 
   // Flop, turn, river.
   const strong = Math.min(0.72, Math.max(0.3, fairShare * 1.45));
   if (toCall <= 0) {
     return equity >= strong
-      ? aggressive("bet", pot * 0.66, `${win} · ${average} · ahead`)
-      : check(`${win} · ${average} · no need to bet`);
+      ? aggressive("bet", pot * 0.66, `${vsAverage} · ahead`)
+      : check(`${vsAverage} · no need to bet`);
   }
 
   const raiseBar = Math.max(strong, potOdds + 0.25);
   if (equity >= raiseBar && heroStack > call) {
-    return aggressive("raise", call + 0.75 * (pot + call), `${win} · need ${need} to call · well ahead`);
+    return aggressive("raise", call + 0.75 * (pot + call), `${needToCall} · well ahead`);
   }
-  if (equity >= potOdds) return callAdvice(`${needToCall} · you win ${pct(equity)} · calling pays`);
+  if (equity >= potOdds) return callAdvice(`${needToCall} · worth it`);
   const close = street !== "river" && equity >= potOdds * 0.8;
-  return fold(`${needToCall} · you win ${pct(equity)} · ${close ? "just short" : "not enough"}`);
+  return fold(`${needToCall} · ${close ? "just short" : "not enough"}`);
 }
 
 export function streetForBoard(board: Card[]): "preflop" | "flop" | "turn" | "river" {
@@ -450,7 +451,7 @@ export function analyze(req: AnalyzeRequest, opts: AnalyzeOptions = {}): Analyze
     } catch {
       advice = adviseAction(eq.equity, req, street);
     }
-    if (equityVsRandom !== null) advice.reason = `Given their bets · ${decapitalize(advice.reason)}`;
+    if (equityVsRandom !== null) advice.reason = `Based on their bets · ${decapitalize(advice.reason)}`;
   }
 
   const call = Math.min(req.toCall, req.heroStack);
@@ -565,14 +566,17 @@ function learnedDecision(
   if (best === chosen || gains[best] - gains[chosen] < margin) return { context, moves, gains, chosen, learned: false };
 
   const mv = moves[best];
-  const gainChips = Math.round((gains[best] - gains[chosen]) * bigBlind);
+  // Gains are in big blinds; say it that way so it reads right in any currency.
+  const g = gains[best] - gains[chosen];
+  const bbs = g >= 1 ? Math.round(g) : Math.max(0.1, Math.round(g * 10) / 10);
+  const gain = `${bbs} big blind${bbs === 1 ? "" : "s"}`;
   const win = `You win ${Math.round(equity * 100)}%`;
   let override: Advice;
-  if (mv.id === 0) override = { action: "fold", label: "Fold", reason: `${win} · trained play · folding saves ~${gainChips} chips` };
+  if (mv.id === 0) override = { action: "fold", label: "Fold", reason: `${win} · folding saves about ${gain}` };
   else if (mv.id === 1)
     override = req.toCall > 0
-      ? { action: "call", label: req.toCall >= req.heroStack ? "All-in" : "Call", reason: `${win} · trained play · calling earns ~${gainChips} more` }
-      : { action: "check", label: "Check", reason: `${win} · trained play · checking earns ~${gainChips} more` };
+      ? { action: "call", label: req.toCall >= req.heroStack ? "All-in" : "Call", reason: `${win} · calling earns about ${gain} more` }
+      : { action: "check", label: "Check", reason: `${win} · checking earns about ${gain} more` };
   else {
     const add = mv.to - streetTo;
     const isBet = currentBet === 0;
@@ -581,7 +585,7 @@ function learnedDecision(
       label: mv.id === 5 || add >= req.heroStack ? "All-in" : isBet && street !== "preflop" ? "Bet" : "Raise",
       sizeTo: Math.min(add, req.heroStack),
       kind: equity >= 0.5 ? "value" : context.draw > 0 ? "semi-bluff" : "bluff",
-      reason: `${win} · trained play · earns ~${gainChips} more`,
+      reason: `${win} · this earns about ${gain} more`,
     };
   }
   return { context, moves, gains, chosen: best, learned: true, override };

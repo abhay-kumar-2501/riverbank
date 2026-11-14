@@ -72,8 +72,8 @@ describe("preflop by position", () => {
     const utg = analyze(preflop("Kd Tc", 2, BLINDS, 2, 3));
     expect(utg.advice.action).toBe("fold");
     // Opening ranges are scaled ×1.25 (tuned on real-like players): under the gun plays the top 15%.
-    expect(utg.advice.reason).toMatch(/^8 still to act · play top 15% · yours top (\d+)%$/);
-    expect(Number(utg.advice.reason.match(/yours top (\d+)%/)![1])).toBeGreaterThan(15);
+    expect(utg.advice.reason).toMatch(/^Your hand beats (\d+)% of hands · too weak with 8 still to act$/);
+    expect(Number(utg.advice.reason.match(/beats (\d+)%/)![1])).toBeLessThan(85);
 
     const btn = analyze(preflop("Kd Tc", 8, [...BLINDS, ...folds(2, 3, 4, 5, 6, 7)], 2, 3));
     expect(btn.advice.action).toBe("raise");
@@ -155,7 +155,7 @@ describe("expected-value decisions", () => {
     expect(r.advice.action).toBe("bet");
     expect(r.advice.kind).toBe("bluff");
     expect(r.advice.foldChance!).toBeGreaterThan(r.advice.breakEvenFold!);
-    expect(r.advice.reason).toMatch(/^Given their bets · bluff · folds ~\d+% · needs only \d+%$/);
+    expect(r.advice.reason).toMatch(/^Based on their bets · bluff · they fold about \d+% · works above \d+%$/);
   });
 
   it("bets for value with a strong hand", () => {
@@ -289,7 +289,7 @@ describe("learned decision model", () => {
       expect(r.decision?.learned).toBe(true);
       expect(r.decision!.moves[r.decision!.chosen].id).toBe(4);
       expect(r.advice.action).toBe("bet");
-      expect(r.advice.reason).toMatch(/trained play · earns ~\d+ more$/);
+      expect(r.advice.reason).toMatch(/· this earns about [\d.]+ big blinds? more$/);
       expect(r.advice.reason.length).toBeLessThanOrEqual(64);
       expect(analyze(flop, { noLearned: true }).decision?.learned ?? false).toBe(false);
     } finally {

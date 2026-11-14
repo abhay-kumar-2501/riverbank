@@ -93,8 +93,8 @@ export function getStrategy(): StrategyParams {
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-/** "top 7%" style, never "top 0%". */
-const top = (x: number) => `${Math.max(1, Math.round(x * 100))}%`;
+/** Share of starting hands yours is better than: hand percentile 0.03 → "97%". */
+const beats = (x: number) => `${Math.min(99, Math.max(1, Math.round((1 - x) * 100)))}%`;
 
 // ─────────────────────────── preflop ───────────────────────────
 
@@ -113,7 +113,7 @@ export interface PreflopInput {
 export function decidePreflop(p: PreflopInput): Advice {
   const { hero, heroSeat, ctx, reading, pot, toCall, heroStack, equity } = p;
   const hand = handPercentile(hero);
-  const yours = `yours top ${top(hand)}`;
+  const yours = `Your hand beats ${beats(hand)} of hands`;
   const { bb } = blindSeats(ctx);
   const isBB = heroSeat === bb;
   const call = Math.min(toCall, heroStack);
@@ -134,30 +134,30 @@ export function decidePreflop(p: PreflopInput): Advice {
   // Big decisions (a quarter of your chips or more): price against estimated ranges.
   if (call > 0 && call >= heroStack * 0.25) {
     const need = call / (pot + call);
-    const big = `Big share of your chips · need ${pct(need)} · you win ${pct(equity)}`;
-    return equity >= need ? callAdvice(big) : fold(`${big} · short`);
+    return equity >= need
+      ? callAdvice(`Big part of your money · you win ${pct(equity)} · need ${pct(need)}`)
+      : fold(`Big part of your money · you win only ${pct(equity)} · need ${pct(need)}`);
   }
 
   if (toCall <= 0) {
     // Big blind after everyone just called.
     return hand <= 0.12
-      ? raiseTo(currentBet * (3 + reading.limpers), `Big blind · no raise · ${yours} · strong`)
-      : { action: "check", label: "Check", reason: `Big blind · no raise · ${yours} · see the flop free` };
+      ? raiseTo(currentBet * (3 + reading.limpers), `No one raised · ${yours}`)
+      : { action: "check", label: "Check", reason: "No one raised · see the first 3 shared cards free" };
   }
 
   if (reading.preflopRaises === 0) {
     const behind = playersBehind(ctx, heroSeat);
     const openTop = Math.min(0.9, openRange(behind) * STRATEGY.openScale);
-    const seat = `${behind} still to act`;
     if (reading.limpers > 0) {
-      const callers = reading.limpers === 1 ? "1 caller" : `${reading.limpers} callers`;
-      if (hand <= openTop * 0.6) return raiseTo(currentBet * (3 + reading.limpers), `${callers} · ${yours} · strong`);
+      const callers = reading.limpers === 1 ? "1 player called" : `${reading.limpers} players called`;
+      if (hand <= openTop * 0.6) return raiseTo(currentBet * (3 + reading.limpers), `${callers} · ${yours}`);
       if (hand <= Math.min(openTop * 1.2, 0.35) && behind <= 3)
-        return callAdvice(`${callers} · cheap from a late seat · ${yours}`);
-      return fold(`${seat} · play top ${top(openTop * 0.6)} · ${yours}`);
+        return callAdvice(`${callers} · cheap to join, few act after you`);
+      return fold(`${yours} · too weak to join`);
     }
-    if (hand <= openTop) return raiseTo(currentBet * 2.5, `${seat} · play top ${top(openTop)} · ${yours}`);
-    return fold(`${seat} · play top ${top(openTop)} · ${yours}`);
+    if (hand <= openTop) return raiseTo(currentBet * 2.5, `${yours} · strong enough to raise`);
+    return fold(`${yours} · too weak with ${behind} still to act`);
   }
 
   const raiserTop = reading.lastRaiseTop ?? 0.18;
@@ -171,18 +171,18 @@ export function decidePreflop(p: PreflopInput): Advice {
     const reraise = Math.max(0.03, raiserTop * 0.3) * STRATEGY.threeBetScale;
     const callTop =
       (isBB ? Math.min(0.45, raiserTop * 0.9 + 0.08) : inPosition ? raiserTop * 0.6 : raiserTop * 0.4) * STRATEGY.defendScale;
-    const theirs = `Raiser plays top ${top(raiserTop)} · ${yours}`;
-    if (hand <= reraise) return raiseTo(currentBet * (inPosition ? 3 : 3.5), `${theirs} · re-raise`);
+    if (hand <= reraise) return raiseTo(currentBet * (inPosition ? 3 : 3.5), `${yours} · ahead of most raisers`);
     if (hand <= callTop)
-      return callAdvice(`${theirs} · ${isBB ? "big blind discount" : inPosition ? "you act after" : "worth a call"}`);
-    return fold(`${theirs} · not strong enough`);
+      return callAdvice(
+        `${yours} · ${isBB ? "your blind is already in" : inPosition ? "you act after the raiser" : "good enough to call"}`,
+      );
+    return fold(`${yours} · too weak against a raise`);
   }
 
   // Facing a re-raise (or more).
-  const theirs = `Re-raiser plays top ${top(raiserTop)} · ${yours}`;
-  if (hand <= Math.max(0.02, raiserTop * 0.35)) return raiseTo(currentBet * 2.3, `${theirs} · raise again`);
-  if (hand <= Math.max(0.04, raiserTop * (inPosition ? 1.1 : 0.8))) return callAdvice(`${theirs} · worth a call`);
-  return fold(`${theirs} · not strong enough`);
+  if (hand <= Math.max(0.02, raiserTop * 0.35)) return raiseTo(currentBet * 2.3, `${yours} · ahead of most re-raisers`);
+  if (hand <= Math.max(0.04, raiserTop * (inPosition ? 1.1 : 0.8))) return callAdvice(`${yours} · good enough to call`);
+  return fold(`${yours} · too weak against a re-raise`);
 }
 
 // ─────────────────────────── postflop ───────────────────────────
@@ -305,18 +305,18 @@ function explain(
     const reason =
       kind === "value"
         ? allIn
-          ? `${win} · pot is big next to your chips`
-          : `${win} · worse hands still call`
+          ? `${win} · the pot is big next to your money`
+          : `${win} · worse hands will still pay you`
         : kind === "semi-bluff"
-          ? `Betting your draw · folds ~${pct(F)} · ${pct(eqC)} if called`
-          : `Bluff · folds ~${pct(F)} · needs only ${pct(breakEven)}`;
+          ? `Bet your draw · they fold about ${pct(F)} · you win ${pct(eqC)} if called`
+          : `Bluff · they fold about ${pct(F)} · works above ${pct(breakEven)}`;
     return { action: c.action, label, sizeTo: c.amount, reason, kind, foldChance: F, breakEvenFold: breakEven };
   }
   if (c.action === "check") {
     return {
       action: "check",
       label: "Check",
-      reason: equity >= 0.5 ? `${win} · a bet only gets called by better` : `${win} · too few folds to bluff`,
+      reason: equity >= 0.5 ? `${win} · if you bet, only better hands call` : `${win} · they rarely fold, a bluff won't work`,
     };
   }
   const need = call / (pot + call);
@@ -324,7 +324,7 @@ function explain(
     return {
       action: "call",
       label: call >= heroStack ? "All-in" : "Call",
-      reason: `Need to win ${pct(need)} to call · you win ${pct(equity)} · calling pays`,
+      reason: `${win} · calling needs ${pct(need)} · worth it`,
     };
   }
   return {
@@ -332,8 +332,8 @@ function explain(
     label: "Fold",
     reason:
       equity >= need
-        ? `${win} · need ${pct(need)} · acting first costs you`
-        : `Need to win ${pct(need)} to call · you win ${pct(equity)} · not enough`,
+        ? `${win} · calling needs ${pct(need)} · close, but you act first`
+        : `${win} · calling needs ${pct(need)} · not enough`,
   };
 }
 

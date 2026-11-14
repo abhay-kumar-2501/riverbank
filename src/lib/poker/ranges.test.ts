@@ -182,7 +182,7 @@ describe("analyze with history", () => {
     expect(r.reads).toHaveLength(1);
     expect(r.reads[0].seat).toBe(2);
     expect(r.reads[0].summary).toBe("Called a raise · checked on the flop · checked on the turn · raised on the river");
-    expect(r.advice.reason).toMatch(/^Given their bets · /);
+    expect(r.advice.reason).toMatch(/^Based on their bets · /);
   });
 
   it("matches the random-hand result without history", () => {

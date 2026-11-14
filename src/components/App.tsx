@@ -365,6 +365,7 @@ export function App() {
         heroStack={heroP?.stack ?? 0}
         heroOut={!!heroP?.out}
         pot={potTotal(game)}
+        boardCount={game.board.length}
         onCardsTap={() => setPicker({ kind: "hero" })}
         onExplain={() => setInfo("explain")}
       />

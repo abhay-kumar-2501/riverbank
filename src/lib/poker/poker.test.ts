@@ -216,7 +216,7 @@ describe("beginner-friendly wording", () => {
   /** Short calm phrases: no jargon, no sentence-ending period, no "so raise", about 60 characters. */
   function expectPhrase(label: string, reason: string) {
     expect(LABELS).toContain(label);
-    const body = reason.replace(/^Given their bets · /, "");
+    const body = reason.replace(/^Based on their bets · /, "");
     expect(body).not.toMatch(JARGON);
     expect(body).not.toMatch(/[.!]$/);
     expect(body).not.toMatch(/[.!] /);

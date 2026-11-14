@@ -32,6 +32,7 @@ export function HeroHud({
   heroStack = 0,
   heroOut = false,
   pot = 0,
+  boardCount = 0,
   onCardsTap,
   onExplain,
 }: {
@@ -47,6 +48,8 @@ export function HeroHud({
   heroStack?: number;
   heroOut?: boolean;
   pot?: number;
+  /** Shared cards on the table, to say why "cards that help" is empty. */
+  boardCount?: number;
   onCardsTap: () => void;
   onExplain: () => void;
 }) {
@@ -121,22 +124,24 @@ export function HeroHud({
             )}
           </div>
           <div className="mt-1 grid w-full grid-cols-3 gap-1">
-            <Stat label="Break-even" value={pct(data?.potOdds)} />
+            <Stat label="Calling needs" value={!data ? "—" : data.potOdds == null ? "Free" : pct(data.potOdds)} />
             <Stat
-              label="Calling earns"
-              value={data?.callEv == null ? "—" : signed(data.callEv, m)}
+              label="If you call, avg."
+              value={!data ? "—" : data.callEv == null ? "No bet" : signed(data.callEv, m)}
               tone={data?.callEv == null ? "" : data.callEv >= 0 ? "text-pos" : "text-neg"}
             />
-            <Stat label="Helpful cards" value={data?.outs ? String(data.outs.total) : "—"} />
+            <Stat
+              label="Cards that help"
+              value={!data ? "—" : data.outs ? String(data.outs.total) : boardCount >= 5 ? "No more" : "After flop"}
+            />
           </div>
           {expert && data && (
             <div className="num mt-1 truncate text-[10.5px] text-text-3">
-              {data.equityVsRandom != null && `vs random ${pct(data.equityVsRandom)} · `}
-              {pot > 0 && `stack/pot ${(heroStack / pot).toFixed(1)} · `}
-              {data.equityMargin != null && `±${(data.equityMargin * 100).toFixed(1)} pts`}
-              {data.exact && " · exact"}
-              {data.inPosition != null && ` · ${data.inPosition ? "in position" : "out of position"}`}
-              {data.decision?.learned && " · trained model"}
+              {data.equityVsRandom != null && `vs any cards ${pct(data.equityVsRandom)} · `}
+              {pot > 0 && `your money ${(heroStack / pot).toFixed(1)}× pot · `}
+              {data.exact ? "exact count" : data.equityMargin != null && `±${(data.equityMargin * 100).toFixed(1)}% margin`}
+              {data.inPosition != null && ` · ${data.inPosition ? "you act last" : "you act first"}`}
+              {data.decision?.learned && " · learned play"}
             </div>
           )}
         </button>
