@@ -4,6 +4,7 @@ import { calculateEquity } from "../src/lib/poker/equity";
 import { evaluateInts } from "../src/lib/poker/evaluator";
 import { setStrategy, type StrategyParams } from "../src/lib/poker/decide";
 import { setDecisionModel } from "../src/lib/poker/learned";
+import { setFoldTracking } from "../src/lib/poker/model";
 import type { GbdtJson } from "../src/lib/poker/gbdt";
 import { comboWeight } from "../src/lib/poker/ranges";
 import { BotPolicy, TAG_PERSONA, type Population } from "./bots";
@@ -22,7 +23,7 @@ import type { StyleStat } from "../src/lib/poker/features";
  */
 
 /** "blind" = the full helper without running opponent stats (only differs in session mode). */
-export type HeroMode = "app" | "app2" | "alt" | "nolearn" | "basic" | "simple" | "tag" | "blind" | "noguard" | "noshove";
+export type HeroMode = "app" | "app2" | "alt" | "nolearn" | "basic" | "simple" | "tag" | "blind" | "noguard" | "noshove" | "nofold";
 
 export interface Accuracy {
   decisions: number;
@@ -330,9 +331,10 @@ export function evaluate(
       setDecisionModel(mode === "app2" ? models.dm2 : models.dm);
       setWetBoardGuard(mode !== "noguard");
       setDeepShoveGuard(mode !== "noshove");
-      if (mode === "app" || mode === "app2" || mode === "alt" || mode === "basic" || mode === "nolearn" || mode === "blind" || mode === "noguard" || mode === "noshove") {
+      setFoldTracking(mode !== "nofold");
+      if (mode === "app" || mode === "app2" || mode === "alt" || mode === "basic" || mode === "nolearn" || mode === "blind" || mode === "noguard" || mode === "noshove" || mode === "nofold") {
         const tracked = sessionLength > 0 && mode !== "blind" ? stats[mode] : null;
-        app = new AppHero(mode === "alt" || mode === "app2" || mode === "blind" || mode === "noguard" || mode === "noshove" ? "app" : mode, mode === "app" ? res.accuracy : null, new Rng(spec.seed + 99), tracked);
+        app = new AppHero(mode === "alt" || mode === "app2" || mode === "blind" || mode === "noguard" || mode === "noshove" || mode === "nofold" ? "app" : mode, mode === "app" ? res.accuracy : null, new Rng(spec.seed + 99), tracked);
         policies[spec.heroSeat] = app;
       } else if (mode === "simple") policies[spec.heroSeat] = new SimpleHero();
       else policies[spec.heroSeat] = new BotPolicy(TAG_PERSONA, new Rng(spec.seed + 5));

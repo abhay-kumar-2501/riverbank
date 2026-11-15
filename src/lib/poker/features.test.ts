@@ -135,3 +135,40 @@ describe("real-data bias correction", () => {
     }
   });
 });
+
+describe("fold tracking", () => {
+  it("counts bets and raises faced after the flop, and folds to them", async () => {
+    const { postflopFacing } = await import("./facing");
+    const h: HistoryEntry[] = [
+      P(0, "preflop", "post", 1),
+      P(1, "preflop", "post", 2),
+      P(0, "preflop", "raise", 6), // preflop raises don't count
+      P(1, "preflop", "call", 6),
+      P(1, "flop", "check", 0), // checked to: nothing faced
+      P(0, "flop", "bet", 4),
+      P(1, "flop", "call", 4), // seat 1 faces a bet and calls
+      P(1, "turn", "bet", 10),
+      P(0, "turn", "raise", 30), // seat 0 faces a bet and raises
+      P(1, "turn", "fold", 0), // seat 1 faces the raise and folds
+    ];
+    expect(postflopFacing(h, 1)).toEqual({ faced: 2, folds: 1 });
+    expect(postflopFacing(h, 0)).toEqual({ faced: 1, folds: 0 });
+  });
+
+  it("moves fold chances toward each player's own record, more as it grows", async () => {
+    const { foldShift, shiftFold, REAL_FOLD_RATE } = await import("./model");
+    expect(foldShift(undefined)).toBe(0);
+    expect(foldShift({ seat: 1, hands: 30, vpip: 10, pfr: 2 })).toBe(0);
+    // A player who folded 2 of 40 times when bet into: far fewer folds than a typical player.
+    const station = foldShift({ seat: 1, hands: 60, vpip: 40, pfr: 3, postFaced: 40, postFolds: 2 });
+    expect(shiftFold(0.6, station)).toBeLessThan(0.35);
+    // Few observations move it only a little.
+    const short = foldShift({ seat: 1, hands: 5, vpip: 3, pfr: 0, postFaced: 3, postFolds: 0 });
+    expect(short).toBeLessThan(0);
+    expect(shiftFold(0.6, short)).toBeGreaterThan(0.5);
+    // A typical record leaves it alone; a tight one raises folds.
+    const typical = foldShift({ seat: 1, hands: 60, vpip: 15, pfr: 6, postFaced: 50, postFolds: Math.round(50 * REAL_FOLD_RATE) });
+    expect(Math.abs(typical)).toBeLessThan(0.05);
+    expect(foldShift({ seat: 1, hands: 60, vpip: 8, pfr: 5, postFaced: 30, postFolds: 27 })).toBeGreaterThan(0.5);
+  });
+});

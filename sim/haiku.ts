@@ -22,6 +22,7 @@ import type { PlayerStat } from "../src/lib/poker/ranges";
 import { BotPolicy, POP_A, type Population } from "./bots";
 import { playHand, type DecisionView, type Move, type Policy } from "./engine";
 import { toMove, toRequest } from "./evaluate";
+import { boardFacts, holeFacts } from "./cardfacts";
 import { Rng } from "./rng";
 import { BB, makeTable, SB, streams } from "./table";
 import { updateStyle } from "./actions";
@@ -67,8 +68,9 @@ function describe(v: DecisionView, labels: Record<number, string>): string {
   const lines: string[] = [];
   lines.push(`No-limit Texas hold'em, ${v.liveSeats.length} players, blinds ${SB}/${BB} chips (amounts below are in big blinds).`);
   lines.push(`You are Player ${v.seat}, position: ${labels[v.seat]}.`);
-  lines.push(`Your cards: ${card(v.hole[0])} ${card(v.hole[1])}`);
+  lines.push(`Your cards: ${holeFacts([v.hole[0], v.hole[1]])}`);
   lines.push(`Board: ${v.board.length ? v.board.map(card).join(" ") : "(none yet - preflop)"}`);
+  if (v.board.length) lines.push(...boardFacts([v.hole[0], v.hole[1]], v.board));
   lines.push("Stacks now: " + v.liveSeats.map((s) => `${who(s)} ${bb(v.stacks[s])}`).join(", "));
   lines.push("", "Action so far:");
   let street = "";

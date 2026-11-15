@@ -12,7 +12,7 @@ import {
   type Candidate,
   type DecisionContext,
 } from "./learned";
-import { attachRows, buildModelRange, foldModel, getActionModel, heroBoardPct, type ModelRead } from "./model";
+import { attachRows, buildModelRange, foldModel, foldShift, getActionModel, heroBoardPct, type ModelRead } from "./model";
 import { findOuts, type OutsResult } from "./outs";
 import {
   actsLast,
@@ -178,6 +178,11 @@ export function validateRequest(body: unknown): AnalyzeRequest | string {
       const { postBets, postCalls } = (s ?? {}) as Record<string, unknown>;
       if ((postBets !== undefined && !count(postBets)) || (postCalls !== undefined && !count(postCalls)))
         return "playerStats postBets/postCalls must be counts";
+      const { postFaced, postFolds } = (s ?? {}) as Record<string, unknown>;
+      if ((postFaced !== undefined && !count(postFaced)) || (postFolds !== undefined && !count(postFolds)))
+        return "playerStats postFaced/postFolds must be counts";
+      if (postFolds !== undefined && (postFaced === undefined || (postFolds as number) > (postFaced as number)))
+        return "playerStats must have postFolds ≤ postFaced";
       if ((vpip as number) > (hands as number) || (pfr as number) > (vpip as number)) return "playerStats must have pfr ≤ vpip ≤ hands";
     }
     req.playerStats = stats as PlayerStat[];
@@ -447,6 +452,7 @@ export function analyze(req: AnalyzeRequest, opts: AnalyzeOptions = {}): Analyze
         equityAgainst: (ranges) => equityAgainst(req, ranges, ranges.length, opts.evIterations ?? 8000).equity,
         roles,
         foldFor,
+        foldShifts: seats.map((seat) => foldShift(req.playerStats?.find((st) => st.seat === seat))),
       });
       advice = decision.advice;
       options = [...decision.options].sort((a, b) => b.ev - a.ev);

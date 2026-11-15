@@ -40,6 +40,9 @@ export interface PlayerStat {
   /** Optional postflop counts: bets + raises, and calls. */
   postBets?: number;
   postCalls?: number;
+  /** Optional: times the player faced a postflop bet or raise, and times they folded to it. */
+  postFaced?: number;
+  postFolds?: number;
 }
 
 export type PostAction = "check" | "call" | "bet" | "raise";

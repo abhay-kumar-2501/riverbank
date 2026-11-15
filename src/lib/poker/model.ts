@@ -268,6 +268,36 @@ export function outcomeDistribution(read: ModelRead, board: Card[], situation: F
   return full;
 }
 
+/** Share of the time real players fold when they face a postflop bet or raise (385,068 HandHQ 50NL hands). */
+export const REAL_FOLD_RATE = 0.58;
+/**
+ * How many faced bets the real rate is worth as a prior. Real players' own rates spread with a
+ * standard deviation of about 0.105 (5th–95th percentile 0.39–0.74); a beta prior with that
+ * spread around 0.58 is worth about 20 observations.
+ */
+export const FOLD_PRIOR_WEIGHT = 20;
+let foldTracking = true;
+/** Turn the per-player fold adjustment off or on (the simulator compares both). */
+export function setFoldTracking(on: boolean): void {
+  foldTracking = on;
+}
+
+/**
+ * Log-odds shift for one opponent's fold chances, from how often they have folded when bet
+ * into this session. The observed rate is shrunk toward the real-player rate, so a few hands
+ * move it a little and a long record moves it a lot; with no record the shift is 0.
+ */
+export function foldShift(s: StyleStat | undefined): number {
+  const faced = s?.postFaced ?? 0;
+  if (!foldTracking || faced <= 0) return 0;
+  const folds = Math.min(faced, s?.postFolds ?? 0);
+  const rate = (folds + FOLD_PRIOR_WEIGHT * REAL_FOLD_RATE) / (faced + FOLD_PRIOR_WEIGHT);
+  const logit = (p: number) => Math.log(p / (1 - p));
+  return logit(rate) - logit(REAL_FOLD_RATE);
+}
+
+export { shiftFold } from "./facing";
+
 /**
  * Fold chance per combo of each opponent's range if the hero puts in
  * `amount` more now. Uses a hypothetical log (hero bets, everyone calls) to

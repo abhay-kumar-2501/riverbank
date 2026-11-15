@@ -125,7 +125,12 @@ export interface StyleStat {
   /** Postflop bets + raises and calls (optional). */
   postBets?: number;
   postCalls?: number;
+  /** Times the player faced a postflop bet or raise, and times they folded to it (optional). */
+  postFaced?: number;
+  postFolds?: number;
 }
+
+export { postflopFacing } from "./facing";
 
 const PRIOR = 15;
 export function styleFeatures(s: StyleStat | undefined): [number, number, number, number] {

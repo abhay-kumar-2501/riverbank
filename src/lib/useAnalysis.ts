@@ -16,7 +16,7 @@ export interface AnalyzeInput {
   buttonSeat?: number;
   /** Seats dealt into this hand, folded ones included. */
   liveSeats?: number[];
-  playerStats?: { seat: number; hands: number; vpip: number; pfr: number; postBets?: number; postCalls?: number }[];
+  playerStats?: { seat: number; hands: number; vpip: number; pfr: number; postBets?: number; postCalls?: number; postFaced?: number; postFolds?: number }[];
   /** Every seat's chips right now, folded players included. */
   stacks?: Record<number, number>;
 }

@@ -102,3 +102,18 @@ describe("simulated players", () => {
     expect(hs("7h 2d", "Ac Kd Qs")).toBeLessThan(0.15);
   });
 });
+
+describe("card facts for language-model players", () => {
+  it("spells out suited, offsuit and pairs, and what the hand is on the board", async () => {
+    const { cardToInt } = await import("../src/lib/poker/cards");
+    const { boardFacts, holeFacts } = await import("./cardfacts");
+    const c = (s: string) => s.split(" ").map((x) => cardToInt(x as never));
+    expect(holeFacts(c("Jc 7c") as [number, number])).toBe("J♣ 7♣ (suited: both clubs)");
+    expect(holeFacts(c("Ah Kd") as [number, number])).toBe("A♥ K♦ (offsuit: different suits)");
+    expect(holeFacts(c("4s 4c") as [number, number])).toBe("4♠ 4♣ (a pair of fours)");
+    expect(boardFacts(c("Ah Kd") as [number, number], c("Ac 7s 2h"))[0]).toBe("What you have: Pair of Aces (top pair).");
+    // A pair on the board is not the player's own pair.
+    expect(boardFacts(c("Th Kh") as [number, number], c("Ac As 3s"))[0]).toContain("all on the board");
+    expect(boardFacts(c("8h 9h") as [number, number], c("Th Jd 2h")).join(" ")).toContain("a flush draw and a straight draw");
+  });
+});

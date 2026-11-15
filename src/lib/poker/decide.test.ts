@@ -412,3 +412,56 @@ describe("learned decision model", () => {
     }
   });
 });
+
+describe("players who never fold (fold tracking)", () => {
+  // Hero raised on the button, the big blind called, hero bet the flop and was called,
+  // then it checked through to the river.
+  const river = (hero: string, stats: AnalyzeRequest["playerStats"]): AnalyzeRequest => ({
+    hero: h(hero),
+    board: h("Kd 7c 2h 4s 9d"),
+    opponents: 1,
+    pot: 19,
+    toCall: 0,
+    heroStack: 188,
+    heroSeat: 8,
+    history: [
+      ...BLINDS,
+      ...folds(2, 3, 4, 5, 6, 7),
+      P(8, "preflop", "raise", 5),
+      ...folds(0),
+      P(1, "preflop", "call", 5),
+      P(1, "flop", "check", 0),
+      P(8, "flop", "bet", 7),
+      P(1, "flop", "call", 7),
+      P(1, "turn", "check", 0),
+      P(8, "turn", "check", 0),
+      P(1, "river", "check", 0),
+    ],
+    playerStats: stats,
+    ...NINE,
+  });
+  const noRecord = [{ seat: 1, hands: 80, vpip: 24, pfr: 6, postBets: 8, postCalls: 30 }];
+  const neverFolds = [{ ...noRecord[0], postFaced: 40, postFolds: 3 }];
+
+  it("stops bluffing a player who has almost never folded to a bet", () => {
+    const vsUnknown = analyze(river("6h 5h", noRecord), BASE).advice;
+    expect(vsUnknown.action).toBe("bet");
+    expect(vsUnknown.kind).toBe("bluff");
+    expect(analyze(river("6h 5h", neverFolds), BASE).advice.action).toBe("check");
+  });
+
+  it("still bets strong hands for value, and drops bets that relied on folds", () => {
+    // Top pair, top kicker: a value bet either way.
+    expect(analyze(river("As Ks", noRecord), BASE).advice.action).toBe("bet");
+    expect(analyze(river("As Ks", neverFolds), BASE).advice.action).toBe("bet");
+    // A missed draw with a jack high bluffs an unknown player, not a station.
+    expect(analyze(river("Js Ts", noRecord), BASE).advice.kind).toBe("bluff");
+    expect(analyze(river("Js Ts", neverFolds), BASE).advice.action).toBe("check");
+  });
+
+  it("rejects fold counts larger than the bets faced", () => {
+    const bad = { ...river("3d 3c", [{ ...noRecord[0], postFaced: 3, postFolds: 5 }]) };
+    expect(typeof validateRequest(bad)).toBe("string");
+    expect(typeof validateRequest(river("3d 3c", neverFolds))).toBe("object");
+  });
+});

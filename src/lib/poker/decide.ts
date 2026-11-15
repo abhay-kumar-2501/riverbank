@@ -1,5 +1,6 @@
 import type { Card } from "./cards";
 import { cardToInt } from "./cards";
+import { shiftFold } from "./facing";
 import {
   blindSeats,
   foldProbability,
@@ -205,6 +206,14 @@ export interface PostflopInput {
   roles?: string[];
   /** Learned fold model: per-combo fold chance of opponent o if the hero adds `amount` chips. */
   foldFor?: (o: number, amount: number) => ((i: number) => number) | null;
+  /**
+   * Per-opponent log-odds shift from their fold record this session (foldShift in model.ts).
+   * It changes how often they fold, not which hands continue: a player who folds less than
+   * usual may be calling with weak hands (a calling station) or simply reaching the flop with
+   * strong ones, and the record alone cannot tell which, so the continuing range stays as the
+   * model has it.
+   */
+  foldShifts?: number[];
 }
 
 interface Candidate extends EvOption {
@@ -235,10 +244,11 @@ export function decidePostflop(p: PostflopInput): { advice: Advice; options: EvO
     ranges.forEach((r, o) => {
       const learned = p.foldFor?.(o, amount) ?? null;
       const fold = learned ?? ((i: number) => foldProbability(POST_CLASSES[classes[o][i]], street, size, players, p.roles?.[o]));
+      const shift = p.foldShifts?.[o] ?? 0;
       let folds = 0;
       for (let i = 0; i < r.cum.length; i++) {
         const w = i === 0 ? r.cum[0] : r.cum[i] - r.cum[i - 1];
-        folds += w * fold(i);
+        folds += w * shiftFold(fold(i), shift);
       }
       allFold *= folds / r.total;
       const cont = reweight(r, (i) => 1 - fold(i));

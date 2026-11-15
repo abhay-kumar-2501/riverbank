@@ -2,6 +2,7 @@ import {
   boardStrengths,
   decisionRows,
   drawType,
+  postflopFacing,
   handStateIndex,
   NUM_FEATURES,
   stateHs,
@@ -48,7 +49,7 @@ class Grow {
 
 export function updateStyle(stats: Map<number, StyleStat>, history: HistoryEntry[], seats: number[]) {
   for (const seat of seats) {
-    const s = stats.get(seat) ?? { seat, hands: 0, vpip: 0, pfr: 0, postBets: 0, postCalls: 0 };
+    const s = stats.get(seat) ?? { seat, hands: 0, vpip: 0, pfr: 0, postBets: 0, postCalls: 0, postFaced: 0, postFolds: 0 };
     const mine = history.filter((e) => e.seat === seat);
     s.hands++;
     if (mine.some((e) => e.street === "preflop" && (e.type === "call" || e.type === "raise"))) s.vpip++;
@@ -58,6 +59,9 @@ export function updateStyle(stats: Map<number, StyleStat>, history: HistoryEntry
       if (e.type === "bet" || e.type === "raise") s.postBets = (s.postBets ?? 0) + 1;
       else if (e.type === "call") s.postCalls = (s.postCalls ?? 0) + 1;
     }
+    const facing = postflopFacing(history, seat);
+    s.postFaced = (s.postFaced ?? 0) + facing.faced;
+    s.postFolds = (s.postFolds ?? 0) + facing.folds;
     stats.set(seat, s);
   }
 }

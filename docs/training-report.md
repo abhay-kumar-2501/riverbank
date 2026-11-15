@@ -434,3 +434,145 @@ node sim/dist/haiku.mjs --hands 20 --mock                  # dry run, no API cal
 It prints the helper's result in bb/100 ± standard error and writes every
 Haiku decision to a JSONL log. Seeds start at 900,000,000, far from all
 training and test seeds.
+
+## After the Haiku table test: two fixes
+
+The first real-world test (sim/out/trials-1114, 1,051 deals against five Haiku
+opponents) came out as a tie between following the helper and Haiku playing on
+its own. Two things in it needed fixing:
+
+1. **An edge case in the helper:** against players who almost never fold, it
+   kept expecting folds. It bluffed into them and priced its bets for folds
+   that never came.
+2. **The test table itself:** its opponents did not play like real people, so
+   its money results could not be carried over to a real table.
+
+### Fix 1: fold tracking (the edge case)
+
+**What was wrong.** On a simulated table built to play like the Haiku table
+(population K: loose, calls a lot), the helper expected **43%** folds when it
+bet, and got **20%**. It made 1,343 bluffs that worked 22% of the time. Session
+tracking recorded hands played, preflop raises, and postflop bets and calls,
+but never whether a player folds when bet into.
+
+The first idea, bigger value bets (1.5× pot bets, 2× raises), made things
+worse: −13.9 ± 8.2 bb/100 on table K and −3.7 ± 5.4 on table H. With fold
+chances that wrong, the bigger sizes got used as bluffs.
+
+**The fix.**
+
+- *Tracking.* Each player now also records how often they faced a bet or raise
+  after the flop, and how often they folded to it: `postFaced` and `postFolds`,
+  counted by `postflopFacing`. These are new optional `playerStats` fields, and
+  the app's session stats fill them in.
+- *The adjustment.* Every opponent's fold chances get a log-odds shift. It comes
+  from their observed rate, shrunk toward the real rate. Real players fold
+  **58%** of the time when bet into after the flop (551,937 such spots in the
+  HandHQ hands). The prior is worth **20 faced bets**, which is what the real
+  spread between players implies: a standard deviation of about 0.105, with the
+  5th–95th percentile at 0.39–0.74. A few hands move the estimate a little; a
+  long record moves it a lot.
+- *What it changes.* The shift changes **how often** a player folds, not
+  **which hands** they continue with. A first version shifted every hand's fold
+  chance, so the helper treated anyone who folds less as calling with weak
+  hands. Against strong, aggressive players (population P), who fold less
+  because they reach the flop with good hands, it value-bet thin hands into
+  better ones and lost −8.0 ± 3.2 bb/100. The record alone cannot tell a
+  calling station from a strong player, so the continuing range stays as the
+  model has it.
+
+Fold tracking on vs. off, on the same deals (bb/100; fresh seeds 27,000,000+
+for 50-hand sessions and 29,000,000+ for 200-hand sessions; 12,000 hands each):
+
+| Table | 50-hand sessions | 200-hand sessions |
+|---|---|---|
+| K (calls a lot, like the AI table) | +6.0 ± 8.3 | **+13.4 ± 6.5** |
+| P (strong players) | +1.8 ± 3.3 | −2.7 ± 2.9 |
+| H (fitted to real hands) | +2.0 ± 4.1 | |
+| B (held out, loose) | −3.8 ± 3.8 | |
+| C (held out, tough) | −3.3 ± 3.6 | |
+
+- **Realistic tables:** neutral. H, P, B and C together come to −0.8 ± 1.9.
+- **Players who never fold:** it pays once the session is long enough to learn
+  them. Over 200-hand sessions on table K, predicted folds moved from 40%
+  toward the actual 22% (35%), and bluffs fell from about 1,000 to 701.
+- **On the spots in the tests:** against a player who folded 3 of 40 times, a
+  missed-draw bluff becomes a check. Top pair still bets for value.
+
+### Fix 2: a test table that plays like real people
+
+**What was wrong.** Measured from the Haiku table's own decision logs:
+
+| | Haiku table | Real players ($0.25/$0.50, 385,068 hands) |
+|---|---|---|
+| Hands played (VPIP) | 71% | 26% |
+| Fold to a small / medium / pot-sized bet | 17 / 23 / 33% | 45 / 63 / 72% |
+| "Tight-aggressive" type: hands played | 76% | 18% |
+
+Haiku also misread its own cards about 1 time in 5 (for example, it called
+J♣ 7♣ "offsuit").
+
+**Real player types.** `sim/realtypes.ts` sorts the 2,257 real players with
+200+ hands into the same eight types, by VPIP and PFR, and measures each type
+with the same code (`stats.ts`, which now accepts a seat filter). Even the
+loosest real type ("station", 11% of seats) folds to a medium bet 61% of the
+time. The results are saved in `sim/real-types.json`, which holds the type mix
+and each type's habits.
+
+**The new table** (`sim/realworld.ts`):
+
+- **Real mix and real habits.** Seats are drawn with the real type mix, and
+  each opponent is told its type's real numbers.
+- **Card facts.** Every prompt spells out the cards (suited / offsuit / pair,
+  starting-hand strength) and, after the flop, what the hand is and how many
+  hands it beats. These are in `sim/cardfacts.ts`, which the head-to-head
+  harness (`sim/haiku.ts`) now uses too.
+- **Habit rules.** Told the numbers in words, Haiku still played 67% of hands
+  and folded to small and medium bets 14% and 22% of the time; when asked, it
+  almost never folds. So the frequencies are kept real by rule:
+  - A hand a real player of that type would not play from that seat is folded
+    without asking.
+  - Facing a bet after the flop, the weakest holdings fold at the real rate for
+    that bet size.
+
+  Every other decision is Haiku's: call or raise, sizes, bluffs and checks.
+  The rules were tuned on check sessions 0–29.
+- **A built-in grade.** `--check` grades the opponents against real players of
+  the same types. A table that does not pass is flagged.
+
+**Result** (fresh sessions 100–123, 1,200 deals, each played twice; $1.72):
+
+| | bb/100 before rake | after rake (5%, max 3 bb) |
+|---|---|---|
+| Following the helper | +32 ± 32 | +14 ± 31 |
+| Haiku playing on its own (same card facts) | −259 ± 58 | −296 |
+| Difference | **+291 ± 56** | **+311 ± 55** |
+
+The table passed its own grade on those 1,200 deals:
+
+| Statistic | Table | Real (same type mix) |
+|---|---|---|
+| VPIP | 22% | 26% |
+| PFR | 13% | 10% |
+| Fold to a flop continuation bet | 55% | 59% |
+| Fold to a small / medium / pot-sized bet | 37 / 61 / 61% | 47 / 65 / 75% |
+| Reached showdown | 30% | 21% |
+
+The giant-pot pattern from the first test is gone. Big pots (50+ bb) are 5% of
+deals instead of 19%, and the helper comes out ahead in them too: +1,874 bb
+over 61 big pots, and +1,621 bb over 1,139 normal ones.
+
+**What this does and does not show.**
+
+- Against opponents who play like real people at these stakes, following the
+  helper is about break-even after rake (+14 ± 31 bb/100). It is far better
+  than Haiku deciding alone.
+- Haiku on its own is a weak stand-in for a careful human: it calls far too
+  much, and against players who fold their weak hands, calling pays off their
+  strong ones. So the +311 gap measures the helper against an over-calling
+  player, not against a typical person.
+- The rule-based folds are cleaner than real people's. Real players sometimes
+  call with weak hands and fold strong ones. That favours a player who respects
+  bets, as the helper does.
+- This is still a model of a real table, not a real table. The only real-money
+  evidence remains the hand-history checks above.

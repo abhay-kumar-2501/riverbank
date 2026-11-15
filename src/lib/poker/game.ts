@@ -2,6 +2,7 @@
 // Every function is pure: it takes a Game and returns a new Game.
 
 import { Card } from "./cards";
+import { postflopFacing } from "./facing";
 
 export type Street = "preflop" | "flop" | "turn" | "river";
 export type Phase = "betting" | "deal" | "showdown" | "complete";
@@ -128,6 +129,9 @@ export interface SeatStats {
   postBets?: number;
   /** Calls after the flop, this session. */
   postCalls?: number;
+  /** Times they faced a bet or raise after the flop, and times they folded to it, this session. */
+  postFaced?: number;
+  postFolds?: number;
 }
 
 /** Adds the hand in `g.log` to each dealt-in player's session stats. */
@@ -136,7 +140,7 @@ function recordStats(g: Game): void {
   const stats =
     g.stats && g.stats.length === g.players.length
       ? g.stats
-      : g.players.map((p) => ({ seat: p.seat, hands: 0, vpip: 0, pfr: 0, postBets: 0, postCalls: 0 }));
+      : g.players.map((p) => ({ seat: p.seat, hands: 0, vpip: 0, pfr: 0, postBets: 0, postCalls: 0, postFaced: 0, postFolds: 0 }));
   const dealt = new Set(g.log.map((e) => e.seat));
   for (const p of g.players) if (!p.out) dealt.add(p.seat);
   for (const seat of dealt) {
@@ -149,6 +153,9 @@ function recordStats(g: Game): void {
     if (raised) stats[seat].pfr += 1;
     stats[seat].postBets = (stats[seat].postBets ?? 0) + post.filter((e) => e.type === "bet" || e.type === "raise").length;
     stats[seat].postCalls = (stats[seat].postCalls ?? 0) + post.filter((e) => e.type === "call").length;
+    const facing = postflopFacing(g.log, seat);
+    stats[seat].postFaced = (stats[seat].postFaced ?? 0) + facing.faced;
+    stats[seat].postFolds = (stats[seat].postFolds ?? 0) + facing.folds;
   }
   g.stats = stats;
 }
@@ -579,7 +586,7 @@ export function setName(prev: Game, seat: number, name: string): Game {
   g.names = names;
   // A different name means a different person: their history doesn't carry over.
   if (before && after && before.toLowerCase() !== after.toLowerCase() && g.stats?.[seat]) {
-    g.stats[seat] = { seat, hands: 0, vpip: 0, pfr: 0, postBets: 0, postCalls: 0 };
+    g.stats[seat] = { seat, hands: 0, vpip: 0, pfr: 0, postBets: 0, postCalls: 0, postFaced: 0, postFolds: 0 };
   }
   return g;
 }

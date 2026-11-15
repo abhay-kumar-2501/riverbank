@@ -35,7 +35,12 @@ export interface PopStats {
   tableSize: number[];
 }
 
-export function computeStats(hands: HandLike[], minHands = 50): PopStats {
+/**
+ * `include` limits the per-player counts to some seats (for example only the opponents,
+ * or only players of one type); hand-level context such as who raised first still uses
+ * every seat, so the numbers mean the same thing as for the whole table.
+ */
+export function computeStats(hands: HandLike[], minHands = 50, include?: (h: HandLike, seat: number) => boolean): PopStats {
   let ph = 0;
   let vpip = 0;
   let pfr = 0;
@@ -57,6 +62,7 @@ export function computeStats(hands: HandLike[], minHands = 50): PopStats {
 
   for (const h of hands) {
     tables[Math.min(10, h.seats.length)]++;
+    const inc = (seat: number) => !include || include(h, seat);
     // Preflop.
     let raises = 0;
     let lastRaiser = -1;
@@ -74,6 +80,7 @@ export function computeStats(hands: HandLike[], minHands = 50): PopStats {
       if (raises === 1 && e.seat !== lastRaiser && e.type !== "post") tbOpp++;
     }
     for (const s of h.seats) {
+      if (!inc(s)) continue;
       ph++;
       if (vol.has(s)) vpip++;
       if (raised.has(s)) pfr++;
@@ -95,12 +102,12 @@ export function computeStats(hands: HandLike[], minHands = 50): PopStats {
         // All-in preflop runouts have no postflop actions but still see a flop.
       }
     }
-    const sawFlopSeats = h.history.some((e) => e.street === "flop") ? inFlop : [];
+    const sawFlopSeats = h.history.some((e) => e.street === "flop") ? inFlop.filter(inc) : [];
     flop += sawFlopSeats.length;
     const allFolds = new Set(h.history.filter((e) => e.type === "fold").map((e) => e.seat));
     if (h.history.some((e) => e.street === "river")) {
       const remaining = h.seats.filter((s) => !allFolds.has(s));
-      if (remaining.length > 1) sd += remaining.length;
+      if (remaining.length > 1) sd += remaining.filter(inc).length;
     }
 
     let pot = 0;
@@ -118,26 +125,28 @@ export function computeStats(hands: HandLike[], minHands = 50): PopStats {
       const prev = streetTo.get(e.seat) ?? 0;
       const toCall = currentBet - prev;
       if (street !== "preflop") {
+        const counted = inc(e.seat);
         if (street === "flop" && lastRaiser >= 0 && e.seat === lastRaiser && currentBet === 0) {
-          cbetOpp++;
+          if (counted) cbetOpp++;
           if (e.type === "bet") {
-            cbet++;
+            if (counted) cbet++;
             flopBetBy = e.seat;
           }
         }
-        if (street === "flop" && flopBetBy === lastRaiser && flopBetBy >= 0 && e.seat !== lastRaiser && toCall > 0 && firstFlopAction) {
+        if (counted && street === "flop" && flopBetBy === lastRaiser && flopBetBy >= 0 && e.seat !== lastRaiser && toCall > 0 && firstFlopAction) {
           ftcOpp++;
           if (e.type === "fold") ftc++;
         }
-        if (e.type === "bet" || e.type === "raise") {
-          agg++;
-          if (e.type === "raise" && street === "flop") firstFlopAction = false;
-        } else if (e.type === "call") pas++;
-        if (e.type === "bet") sizes[bucket((e.to - prev) / Math.max(1, pot))]++;
-        if (toCall > 0 && (e.type === "fold" || e.type === "call" || e.type === "raise")) {
-          const b = bucket(toCall / Math.max(1, pot - toCall));
-          facing[b]++;
-          if (e.type === "fold") folds[b]++;
+        if (e.type === "raise" && street === "flop") firstFlopAction = false;
+        if (counted) {
+          if (e.type === "bet" || e.type === "raise") agg++;
+          else if (e.type === "call") pas++;
+          if (e.type === "bet") sizes[bucket((e.to - prev) / Math.max(1, pot))]++;
+          if (toCall > 0 && (e.type === "fold" || e.type === "call" || e.type === "raise")) {
+            const b = bucket(toCall / Math.max(1, pot - toCall));
+            facing[b]++;
+            if (e.type === "fold") folds[b]++;
+          }
         }
       }
       if (e.type === "post" || e.type === "call" || e.type === "bet" || e.type === "raise") {
