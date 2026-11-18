@@ -74,6 +74,17 @@ export interface StrategyParams {
    * instead of the position rule. Off = the older rule (kept for comparison runs).
    */
   defendModel: boolean;
+  /**
+   * Extra value sizes, tried only with a strong hand against players whose fold record says
+   * they rarely fold: bets as fractions of the pot, raises as call + fraction of (pot + call).
+   * Empty = off. Offered unconditionally they got used as bluffs and lost (training report).
+   */
+  stationBetSizes: number[];
+  stationRaiseSizes: number[];
+  /** Every opponent's fold-record shift must be at or below this (log-odds; 0 = folds like a real player). */
+  stationShift: number;
+  /** Minimum chance of winning for the extra sizes. */
+  stationEquity: number;
 }
 
 export const DEFAULT_STRATEGY: StrategyParams = {
@@ -88,6 +99,10 @@ export const DEFAULT_STRATEGY: StrategyParams = {
   defendScale: 1.3,
   threeBetScale: 1,
   defendModel: true,
+  stationBetSizes: [],
+  stationRaiseSizes: [],
+  stationShift: -0.5,
+  stationEquity: 0.7,
 };
 
 let STRATEGY: StrategyParams = { ...DEFAULT_STRATEGY };
@@ -202,7 +217,7 @@ export function decidePreflop(p: PreflopInput): Advice {
         return callAdvice(
           `${yours} · ${loose ? "they raise a lot of hands" : isBB ? "your blind is already in" : playable(hero) ? "plays well after the flop" : "good enough to call"}`,
         );
-      return fold(`${yours} · ${loose ? "too weak even against a loose raiser" : "too weak against a raise"}`);
+      return fold(`${yours} · ${loose ? "too weak even if they raise a lot" : "too weak against a raise"}`);
     }
     if (hand <= callTop)
       return callAdvice(
@@ -314,14 +329,21 @@ export function decidePostflop(p: PostflopInput): { advice: Advice; options: EvO
     options.push({ action, amount, ev, foldChance: allFold, equityCalled: eqCalled });
   };
 
+  // Bigger value sizes only with a strong hand against players who have shown they rarely fold.
+  const shifts = p.foldShifts ?? [];
+  const station =
+    equity >= STRATEGY.stationEquity && ranges.length > 0 && ranges.every((_, o) => (shifts[o] ?? 0) <= STRATEGY.stationShift);
+  const betSizes = station ? [...STRATEGY.betSizes, ...STRATEGY.stationBetSizes] : STRATEGY.betSizes;
+  const raiseSizes = station ? [...STRATEGY.raiseSizes, ...STRATEGY.stationRaiseSizes] : STRATEGY.raiseSizes;
+
   if (toCall <= 0) {
     options.push({ action: "check", amount: 0, ev: R * equity * pot });
-    for (const f of STRATEGY.betSizes) aggressive("bet", f * pot);
+    for (const f of betSizes) aggressive("bet", f * pot);
   } else {
     options.push({ action: "fold", amount: 0, ev: 0 });
     const Rc = call >= heroStack ? 1 : R;
     options.push({ action: "call", amount: call, ev: Rc * equity * (pot + call) - call });
-    if (heroStack > call) for (const f of STRATEGY.raiseSizes) aggressive("raise", call + f * (pot + call));
+    if (heroStack > call) for (const f of raiseSizes) aggressive("raise", call + f * (pot + call));
   }
 
   const passive = options
