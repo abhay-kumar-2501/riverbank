@@ -576,3 +576,81 @@ over 61 big pots, and +1,621 bb over 1,139 normal ones.
   bets, as the helper does.
 - This is still a model of a real table, not a real table. The only real-money
   evidence remains the hand-history checks above.
+
+## Facing one raise before the flop
+
+**The complaint.** The helper said fold as soon as someone raised in front,
+before any cards were out.
+
+**What the data say.** Folding most hands to a raise is right. On 10,000 real
+Pluribus hands, strong players folded 74% of the time when facing exactly one
+raise, and the old rule folded 76%. What was mostly wrong was *which* hands
+it folded. The old rule ranked hands by raw strength and seat alone. It ignored
+the size of the raise and how well a hand plays after the flop.
+
+| Hand, from the big blind vs one raise | Strong players kept it | Old rule |
+|---|---|---|
+| 6♠5♠ | 30 of 30 | fold |
+| 4♠3♠ | 28 of 30 | fold |
+| 7♠6♠ | 27 of 27 | fold |
+| K4 offsuit (any seat) | 14 of 73 | often call |
+
+**The fix.** `src/lib/poker/defend.ts` is a logistic model of whether a strong
+player keeps a hand. It looks at the hand's strength, pairs, suits, connected
+ranks, aces and two broadway cards. It also looks at the seat, the price of the
+call and the number of players still in. Last, it uses how wide the raiser's
+range is: their seat plus their raising record this session. So a player who
+keeps raising gets played back more widely, and a single raise from an unknown
+player does not. The model was fitted on hands 0–4,999 (12,094 decisions,
+`sim/preflopcheck.ts`, `sim/fit_defend.py`). It is used only when stacks are at
+least 50 big blinds deep, because the data are 100 big blinds deep. Below that,
+the old rule applies.
+
+**Held-out check** (hands 5,000–9,999, 11,990 decisions never used for
+fitting). Agreement means the same fold-or-play choice as the real player.
+
+| | Old rule | New rule |
+|---|---|---|
+| Rule alone | 85.9% | **93.4%** |
+| Rule alone, Pluribus only | 87.4% | 94.9% |
+| App (with the learned layer) | 86.2% | **90.5%** |
+| App, big blind | 76.2% | 80.3% |
+
+A boosted-tree model reached 94.1%, barely above the logistic model's 93.5%,
+so the smaller model shipped. The app's overall fold rate barely moves: 70%
+before and after, while real players fold 74%. What changes is which hands it
+plays. It now keeps suited and connected hands and folds offsuit hands that only
+look strong.
+
+**Money** (paired simulation, same deals for both rules, realistic populations
+H and P, 12,000 hands each; bb/100 with the new rule minus the old):
+
+| Table | Preflop bluff limit on | Limit off (as shipped) |
+|---|---|---|
+| H, 50-hand sessions | −8.0 ± 4.2 | +8.9 ± 4.0 |
+| P, 50-hand sessions | −7.0 ± 4.5 | +5.0 ± 4.9 |
+| H, 200-hand sessions | +2.0 ± 3.8 | +1.2 ± 4.6 |
+| P, 200-hand sessions | +1.6 ± 4.5 | −0.9 ± 6.2 |
+
+As shipped, the new rule is ahead at three of the four tables (+3.6 ± 2.5 on
+average). Across all eight runs it is about even. It does not make more money
+for certain, but it does not lose any, and it picks the hands strong players
+pick.
+
+**A preflop bluff limit that did not ship.** As shipped, the learned layer
+re-raises 12% of these spots, where real players re-raise 8%. Most of the extra
+re-raises are middling hands from the big blind. Strong players rarely
+re-raise these hands: of the 572 the layer chose, they re-raised 5 and folded
+467. A rule that blocked them brought the app's re-raise rate down to 7.2%. But
+it cost money at 6 of 7 simulated tables: −3.6 ± 3.5 to −11.2 ± 3.2 bb/100, and
++0.3 at the seventh. One of those tables (H) folds to a re-raise about as often
+as real online players do (39% vs 36%). So the rule is off by default. It is
+still there as `setPreflopBluffGuard`, and the simulator can test it as the
+`pfguard` mode.
+
+**Limits.**
+- The data are six-handed and about 100 big blinds deep.
+- The raises seen were 2–3 big blinds. Very large raises are an extrapolation.
+- The "raises a lot" widening was learned from differences between seats, then
+  applied to session statistics. That is a reasonable step, but it was not
+  measured directly.

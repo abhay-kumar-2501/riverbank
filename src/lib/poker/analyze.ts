@@ -323,6 +323,15 @@ export function buildOpponentModel(req: AnalyzeRequest): OpponentModel {
 }
 
 /** Starting stacks for this hand: current stacks plus what each seat has put in. */
+/** Chips behind for each opponent who has not folded (empty when stacks are unknown). */
+function opponentStacks(req: AnalyzeRequest): number[] {
+  if (!req.stacks) return [];
+  const folded = new Set((req.history ?? []).filter((e) => e.type === "fold").map((e) => e.seat));
+  return Object.entries(req.stacks)
+    .filter(([seat]) => Number(seat) !== req.heroSeat && !folded.has(Number(seat)))
+    .map(([, chips]) => chips);
+}
+
 export function startingStacks(req: AnalyzeRequest): Record<number, number> | undefined {
   if (!req.stacks) return undefined;
   const put = new Map<number, number>();
@@ -410,6 +419,9 @@ export function analyze(req: AnalyzeRequest, opts: AnalyzeOptions = {}): Analyze
             toCall: req.toCall,
             heroStack: req.heroStack,
             equity: eq.equity,
+            opponents: req.opponents,
+            bigBlind: Math.max(2, ...(req.history ?? []).filter((e) => e.type === "post").map((e) => e.to)),
+            opponentStacks: opponentStacks(req),
           })
         : adviseAction(eq.equity, req, street);
   } else if (!model.reading) {
@@ -530,6 +542,21 @@ function blockedShove(street: string, from: Candidate, to: Candidate, bigBlind: 
   return equity < 0.5 && to.to - streetTo > OVERBET_SHOVE_POTS * pot;
 }
 
+// Preflop bluff limit, off by default. Against simulated players the model learned to re-raise
+// middling hands it was told to fold (most often from the big blind). Strong real players
+// rarely do this: on held-out Pluribus hands they re-raised 5 of the 572 hands it chose, and
+// folded 467. But blocking those re-raises cost money at 6 of 7 simulated tables, including
+// one whose players fold to a re-raise as often as real online players do (39% vs 36%), so
+// the learned layer keeps them. When on, it may not turn a preflop fold into a raise.
+let preflopBluffGuard = false;
+/** Turn the preflop bluff limit on or off (the simulator compares both). */
+export function setPreflopBluffGuard(on: boolean): void {
+  preflopBluffGuard = on;
+}
+function blockedPreflopBluff(street: string, from: Candidate, to: Candidate): boolean {
+  return preflopBluffGuard && street === "preflop" && from.id === 0 && to.id >= 2;
+}
+
 function blockedByWetBoard(street: string, board: number[], from: Candidate, to: Candidate): boolean {
   if (!wetBoardGuard || (street !== "flop" && street !== "turn")) return false;
   if (from.id < 2 || to.id !== 1) return false;
@@ -609,6 +636,7 @@ function learnedDecision(
   if (best === chosen || gains[best] - gains[chosen] < margin) return { context, moves, gains, chosen, learned: false, sim };
   if (blockedByWetBoard(street, boardI, moves[chosen], moves[best])) return { context, moves, gains, chosen, learned: false, sim };
   if (blockedShove(street, moves[chosen], moves[best], bigBlind, req.pot, streetTo, equity)) return { context, moves, gains, chosen, learned: false, sim };
+  if (blockedPreflopBluff(street, moves[chosen], moves[best])) return { context, moves, gains, chosen, learned: false, sim };
 
   const mv = moves[best];
   // Gains are in big blinds; say it that way so it reads right in any currency.

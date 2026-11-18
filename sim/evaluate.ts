@@ -1,4 +1,4 @@
-import { adviseAction, analyze, buildOpponentModel, setDeepShoveGuard, setWetBoardGuard, type AnalyzeRequest } from "../src/lib/poker/analyze";
+import { adviseAction, analyze, buildOpponentModel, setDeepShoveGuard, setPreflopBluffGuard, setWetBoardGuard, type AnalyzeRequest } from "../src/lib/poker/analyze";
 import { intToCard } from "../src/lib/poker/cards";
 import { calculateEquity } from "../src/lib/poker/equity";
 import { evaluateInts } from "../src/lib/poker/evaluator";
@@ -23,7 +23,7 @@ import type { StyleStat } from "../src/lib/poker/features";
  */
 
 /** "blind" = the full helper without running opponent stats (only differs in session mode). */
-export type HeroMode = "app" | "app2" | "alt" | "nolearn" | "basic" | "simple" | "tag" | "blind" | "noguard" | "noshove" | "nofold";
+export type HeroMode = "app" | "app2" | "alt" | "nolearn" | "basic" | "simple" | "tag" | "blind" | "noguard" | "noshove" | "nofold" | "pfguard";
 
 export interface Accuracy {
   decisions: number;
@@ -331,10 +331,11 @@ export function evaluate(
       setDecisionModel(mode === "app2" ? models.dm2 : models.dm);
       setWetBoardGuard(mode !== "noguard");
       setDeepShoveGuard(mode !== "noshove");
+      setPreflopBluffGuard(mode === "pfguard");
       setFoldTracking(mode !== "nofold");
-      if (mode === "app" || mode === "app2" || mode === "alt" || mode === "basic" || mode === "nolearn" || mode === "blind" || mode === "noguard" || mode === "noshove" || mode === "nofold") {
+      if (mode === "app" || mode === "app2" || mode === "alt" || mode === "basic" || mode === "nolearn" || mode === "blind" || mode === "noguard" || mode === "noshove" || mode === "nofold" || mode === "pfguard") {
         const tracked = sessionLength > 0 && mode !== "blind" ? stats[mode] : null;
-        app = new AppHero(mode === "alt" || mode === "app2" || mode === "blind" || mode === "noguard" || mode === "noshove" || mode === "nofold" ? "app" : mode, mode === "app" ? res.accuracy : null, new Rng(spec.seed + 99), tracked);
+        app = new AppHero(mode === "alt" || mode === "app2" || mode === "blind" || mode === "noguard" || mode === "noshove" || mode === "nofold" || mode === "pfguard" ? "app" : mode, mode === "app" ? res.accuracy : null, new Rng(spec.seed + 99), tracked);
         policies[spec.heroSeat] = app;
       } else if (mode === "simple") policies[spec.heroSeat] = new SimpleHero();
       else policies[spec.heroSeat] = new BotPolicy(TAG_PERSONA, new Rng(spec.seed + 5));

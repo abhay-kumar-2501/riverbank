@@ -1,5 +1,6 @@
 import type { Card } from "./cards";
 import { cardToInt } from "./cards";
+import { DEFEND_MIN_STACK_BB, defendChance } from "./defend";
 import { shiftFold } from "./facing";
 import {
   blindSeats,
@@ -68,6 +69,11 @@ export interface StrategyParams {
   defendScale: number;
   /** Multiplies re-raising ranges. */
   threeBetScale: number;
+  /**
+   * Facing one raise, decide calls with the model of what strong players keep (defend.ts)
+   * instead of the position rule. Off = the older rule (kept for comparison runs).
+   */
+  defendModel: boolean;
 }
 
 export const DEFAULT_STRATEGY: StrategyParams = {
@@ -81,6 +87,7 @@ export const DEFAULT_STRATEGY: StrategyParams = {
   openScale: 1.25,
   defendScale: 1.3,
   threeBetScale: 1,
+  defendModel: true,
 };
 
 let STRATEGY: StrategyParams = { ...DEFAULT_STRATEGY };
@@ -109,6 +116,12 @@ export interface PreflopInput {
   heroStack: number;
   /** Chance of winning against the estimated ranges (used for big all-in calls). */
   equity: number;
+  /** Opponents still in the hand, including players yet to act. */
+  opponents?: number;
+  /** Size of the big blind in chips (2 when unknown). */
+  bigBlind?: number;
+  /** Chips behind for each opponent still in (for the stack-depth check). */
+  opponentStacks?: number[];
 }
 
 export function decidePreflop(p: PreflopInput): Advice {
@@ -173,6 +186,24 @@ export function decidePreflop(p: PreflopInput): Advice {
     const callTop =
       (isBB ? Math.min(0.45, raiserTop * 0.9 + 0.08) : inPosition ? raiserTop * 0.6 : raiserTop * 0.4) * STRATEGY.defendScale;
     if (hand <= reraise) return raiseTo(currentBet * (inPosition ? 3 : 3.5), `${yours} · ahead of most raisers`);
+    const bigBlind = p.bigBlind ?? 2;
+    const deep = Math.min(heroStack, Math.max(...opponentStacks(p))) / bigBlind >= DEFEND_MIN_STACK_BB;
+    if (STRATEGY.defendModel && deep) {
+      const keep = defendChance({
+        hero,
+        pct: hand,
+        seat: isBB ? "bb" : heroSeat === blindSeats(ctx).sb ? "sb" : "after",
+        price: call / (pot + call),
+        raiserTop,
+        opponents: p.opponents ?? reading.reads.length,
+      });
+      const loose = raiserTop > (openRange(raiser !== null ? playersBehind(ctx, raiser) : 5) * 1.3);
+      if (keep >= 0.5)
+        return callAdvice(
+          `${yours} · ${loose ? "they raise a lot of hands" : isBB ? "your blind is already in" : playable(hero) ? "plays well after the flop" : "good enough to call"}`,
+        );
+      return fold(`${yours} · ${loose ? "too weak even against a loose raiser" : "too weak against a raise"}`);
+    }
     if (hand <= callTop)
       return callAdvice(
         `${yours} · ${isBB ? "your blind is already in" : inPosition ? "you act after the raiser" : "good enough to call"}`,
@@ -184,6 +215,18 @@ export function decidePreflop(p: PreflopInput): Advice {
   if (hand <= Math.max(0.02, raiserTop * 0.35)) return raiseTo(currentBet * 2.3, `${yours} · ahead of most re-raisers`);
   if (hand <= Math.max(0.04, raiserTop * (inPosition ? 1.1 : 0.8))) return callAdvice(`${yours} · good enough to call`);
   return fold(`${yours} · too weak against a re-raise`);
+}
+
+/** Opponent stacks are not part of the preflop input; unknown means deep. */
+function opponentStacks(p: PreflopInput): number[] {
+  return p.opponentStacks?.length ? p.opponentStacks : [Infinity];
+}
+
+/** Suited, paired or connected: hands that win big pots after the flop. */
+function playable(hero: Card[]): boolean {
+  const a = cardToInt(hero[0]);
+  const b = cardToInt(hero[1]);
+  return (a >> 2) === (b >> 2) || (a & 3) === (b & 3) || Math.abs((a >> 2) - (b >> 2)) === 1;
 }
 
 // ─────────────────────────── postflop ───────────────────────────

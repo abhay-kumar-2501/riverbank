@@ -18,6 +18,8 @@ export interface PopStats {
   vpip: number;
   pfr: number;
   threeBet: number;
+  /** The first raiser folds when re-raised (their first action after the re-raise). */
+  foldTo3bet?: number;
   sawFlop: number;
   wentToShowdown: number;
   /** Preflop raiser bets the flop when checked to or first in. */
@@ -46,6 +48,8 @@ export function computeStats(hands: HandLike[], minHands = 50, include?: (h: Han
   let pfr = 0;
   let tb = 0;
   let tbOpp = 0;
+  let f3 = 0;
+  let f3Opp = 0;
   let flop = 0;
   let sd = 0;
   let cbet = 0;
@@ -66,14 +70,24 @@ export function computeStats(hands: HandLike[], minHands = 50, include?: (h: Han
     // Preflop.
     let raises = 0;
     let lastRaiser = -1;
+    let opener = -1;
+    let openerFaced = false;
     const vol = new Set<number>();
     const raised = new Set<number>();
     for (const e of h.history) {
       if (e.street !== "preflop") break;
+      if (raises === 2 && e.seat === opener && !openerFaced && e.type !== "post") {
+        openerFaced = true;
+        if (inc(e.seat)) {
+          f3Opp++;
+          if (e.type === "fold") f3++;
+        }
+      }
       if (e.type === "call" || e.type === "raise") vol.add(e.seat);
       if (e.type === "raise") {
         raised.add(e.seat);
         if (raises === 1) tb++;
+        if (raises === 0) opener = e.seat;
         raises++;
         lastRaiser = e.seat;
       }
@@ -175,6 +189,7 @@ export function computeStats(hands: HandLike[], minHands = 50, include?: (h: Han
     vpip: vpip / ph,
     pfr: pfr / ph,
     threeBet: tb / Math.max(1, tbOpp),
+    foldTo3bet: f3 / Math.max(1, f3Opp),
     sawFlop: flop / ph,
     wentToShowdown: sd / Math.max(1, flop),
     cbet: cbet / Math.max(1, cbetOpp),
