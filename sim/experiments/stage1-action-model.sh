@@ -2,7 +2,7 @@
 # Overnight stage 1: calibrated populations → tables → action data → action model.
 set -e
 export PATH=~/miniconda3/envs/poker/bin:$PATH
-cd ~/Developer/poker-helper
+cd "$(dirname "$0")/../.."
 S=sim/dist/sim4.mjs
 while [ ! -f sim/out/pop-H.json ]; do sleep 15; done
 echo "== $(date +%H:%M) fit pros population P (Pluribus training half only)"

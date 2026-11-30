@@ -1,6 +1,7 @@
 # Training report: simulated players
 
-_Results are filled in at the end of the run (see "Results")._
+The scripts that produced these results, with their seeds and data splits,
+are in [`sim/experiments/`](../sim/experiments/README.md).
 
 ## What was built
 

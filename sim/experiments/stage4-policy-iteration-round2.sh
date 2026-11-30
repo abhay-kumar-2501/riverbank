@@ -2,7 +2,7 @@
 # Overnight stage 4: policy iteration — rollouts under the round-1 learned policy, retrain, compare.
 set -e
 export PATH=~/miniconda3/envs/poker/bin:$PATH
-cd ~/Developer/poker-helper
+cd "$(dirname "$0")/../.."
 while ! grep -q "stage 3 done" sim/out/pipeline3.log 2>/dev/null; do sleep 30; done
 npx esbuild sim/main.ts --bundle --platform=node --format=esm --outfile=sim/dist/sim7.mjs --log-level=warning
 S=sim/dist/sim7.mjs

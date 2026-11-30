@@ -2,7 +2,7 @@
 # Overnight stage 2: measure the new models; re-tune strategy on the real-data-fitted players.
 set -e
 export PATH=~/miniconda3/envs/poker/bin:$PATH
-cd ~/Developer/poker-helper
+cd "$(dirname "$0")/../.."
 npx esbuild sim/main.ts --bundle --platform=node --format=esm --outfile=sim/dist/sim5.mjs --log-level=warning
 S=sim/dist/sim5.mjs
 P=sim/data/phh-dataset/data/pluribus
@@ -32,5 +32,5 @@ for POPN in B C sim/out/pop-H.json; do
 done
 node sim/report.mjs sim/out/e2-*.json
 echo "== $(date +%H:%M) strategy sweep on real-data-fitted players"
-SIM=$S POP=sim/out/pop-H.json AM=sim/out/am-v1.json BIAS=$BIAS TAG=H- node sim/tune.mjs sim/out/cal-v3.json 25000 30000000 '{}' sim/out/tune-round2.json sim/variants2.json
+SIM=$S POP=sim/out/pop-H.json AM=sim/out/am-v1.json BIAS=$BIAS TAG=H- node sim/tune.mjs sim/out/cal-v3.json 25000 30000000 '{}' sim/out/tune-round2.json sim/experiments/tune-variants-round2.json
 echo "== $(date +%H:%M) stage 2 done"

@@ -3,7 +3,7 @@
 # Waits for sim/out/round3-config: "<am.json> <bias.json> <default-dm.json>" (written after stages 4 and 6 are reviewed).
 set -e
 export PATH=~/miniconda3/envs/poker/bin:$PATH
-cd ~/Developer/poker-helper
+cd "$(dirname "$0")/../.."
 while [ ! -f sim/out/round3-config ]; do sleep 30; done
 read AM BIAS DMDEF < sim/out/round3-config
 npx esbuild sim/main.ts --bundle --platform=node --format=esm --outfile=sim/dist/sim10.mjs --log-level=warning

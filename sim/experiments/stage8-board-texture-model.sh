@@ -9,7 +9,7 @@
 #  4. Same simulated deals (fresh seeds 19,000,000+): v4 with no guard vs shipped v3 + guard vs no learned layer.
 set -e
 export PATH=~/miniconda3/envs/poker/bin:$PATH
-cd ~/Developer/poker-helper
+cd "$(dirname "$0")/../.."
 while ! grep -q "shove check done" sim/out/shovecheck.log 2>/dev/null; do sleep 30; done
 npx esbuild sim/main.ts --bundle --platform=node --format=esm --outfile=sim/dist/sim13.mjs --log-level=warning
 S=sim/dist/sim13.mjs

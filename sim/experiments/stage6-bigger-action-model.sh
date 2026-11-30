@@ -2,7 +2,7 @@
 # Improvement cycle after stage 4: bigger action model on double the data, refit bias, compare on real held-out sites.
 set -e
 export PATH=~/miniconda3/envs/poker/bin:$PATH
-cd ~/Developer/poker-helper
+cd "$(dirname "$0")/../.."
 while ! grep -q "stage 4 done" sim/out/pipeline4.log 2>/dev/null; do sleep 30; done
 npx esbuild sim/main.ts --bundle --platform=node --format=esm --outfile=sim/dist/sim9.mjs --log-level=warning
 S=sim/dist/sim9.mjs

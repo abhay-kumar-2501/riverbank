@@ -2,7 +2,7 @@
 # Overnight stage 3: counterfactual rollouts → decision model → held-out tests.
 set -e
 export PATH=~/miniconda3/envs/poker/bin:$PATH
-cd ~/Developer/poker-helper
+cd "$(dirname "$0")/../.."
 while [ ! -f sim/out/strategy-ready ]; do sleep 20; done
 npx esbuild sim/main.ts --bundle --platform=node --format=esm --outfile=sim/dist/sim6.mjs --log-level=warning
 S=sim/dist/sim6.mjs

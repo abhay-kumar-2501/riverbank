@@ -3,7 +3,7 @@
 # Waits for sim/out/models-chosen: "<dm.json> <am.json> <bias.json>".
 set -e
 export PATH=~/miniconda3/envs/poker/bin:$PATH
-cd ~/Developer/poker-helper
+cd "$(dirname "$0")/../.."
 while [ ! -f sim/out/models-chosen ]; do sleep 30; done
 read DM AM BIAS < sim/out/models-chosen
 npx esbuild sim/main.ts --bundle --platform=node --format=esm --outfile=sim/dist/sim8.mjs --log-level=warning
