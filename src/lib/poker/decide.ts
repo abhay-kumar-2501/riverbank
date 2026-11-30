@@ -107,6 +107,7 @@ export const DEFAULT_STRATEGY: StrategyParams = {
 
 let STRATEGY: StrategyParams = { ...DEFAULT_STRATEGY };
 
+/** Override strategy settings (null restores the defaults). Used by tests and the simulator's sweeps. */
 export function setStrategy(p: Partial<StrategyParams> | null): void {
   STRATEGY = { ...DEFAULT_STRATEGY, ...(p ?? {}) };
 }
@@ -139,6 +140,7 @@ export interface PreflopInput {
   opponentStacks?: number[];
 }
 
+/** Preflop advice with known seats: opening ranges, the facing-one-raise model, and equity for big all-ins. */
 export function decidePreflop(p: PreflopInput): Advice {
   const { hero, heroSeat, ctx, reading, pot, toCall, heroStack, equity } = p;
   const hand = handPercentile(hero);
@@ -278,6 +280,7 @@ interface Candidate extends EvOption {
   equityCalled?: number;
 }
 
+/** Postflop advice: scores fold, check/call and each bet or raise size by expected value and picks the best. */
 export function decidePostflop(p: PostflopInput): { advice: Advice; options: EvOption[] } {
   const { hero, board, pot, toCall, heroStack, ranges, equity } = p;
   const boardI = board.map(cardToInt);

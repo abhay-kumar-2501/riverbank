@@ -1,3 +1,19 @@
+/**
+ * The engine behind POST /api/analyze. One call turns a table snapshot into
+ * odds and a suggested move, in this order:
+ *
+ *  1. Opponent ranges (ranges.ts, model.ts): Bayesian reads from the hand's
+ *     action history, sharpened by the learned opponent-action model.
+ *  2. Chance to win (equity.ts): exact heads-up on the turn and river, Monte
+ *     Carlo otherwise, with a 95% margin.
+ *  3. Advice (decide.ts): position charts and the facing-a-raise model before
+ *     the flop; expected value with fold equity after it.
+ *  4. Learned override (learned.ts): replaces the advice only when the
+ *     rollout-trained model predicts a gain above its margin (2 big blinds as
+ *     shipped), subject to the safety guards below.
+ *
+ * Method and accuracy: docs/strategy-model.md and docs/training-report.md.
+ */
 import { cardToInt, type Card, isCard } from "./cards";
 import { decidePostflop, decidePreflop, getStrategy, type Advice, type EvOption } from "./decide";
 import { calculateEquity, exactEquityHeadsUp, type EquityResult } from "./equity";
@@ -382,6 +398,7 @@ export interface DecisionInfo {
   sim?: { board: number[]; engineChosen: number };
 }
 
+/** Odds, opponent reads, scored options and a suggested move for one decision. */
 export function analyze(req: AnalyzeRequest, opts: AnalyzeOptions = {}): AnalyzeResponse {
   const start = Date.now();
   const street = streetForBoard(req.board);

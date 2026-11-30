@@ -1,3 +1,9 @@
+/**
+ * Chance to win ("equity"): the share of the pot the hero wins on average.
+ * Monte Carlo sampling against random or range-weighted opponent hands, with
+ * a 95% margin of 1.96 × the standard error, and an exact count heads-up once
+ * the turn is out. See docs/strategy-model.md §1.
+ */
 import { type Card, cardToInt } from "./cards";
 import { categoryOf, evaluateInts } from "./evaluator";
 import { sampleCombo, type WeightedRange } from "./ranges";

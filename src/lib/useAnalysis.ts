@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { AnalyzeResponse } from "@/lib/poker/analyze";
 import type { Card } from "@/lib/poker/cards";
 
 export interface AnalyzeInput {
@@ -21,57 +22,8 @@ export interface AnalyzeInput {
   stacks?: Record<number, number>;
 }
 
-export interface PlayOption {
-  action: "fold" | "check" | "call" | "bet" | "raise";
-  amount: number;
-  /** Average chips this option wins (negative = loses). */
-  ev: number;
-  foldChance?: number;
-}
-
-export interface SeatRead {
-  seat: number;
-  summary: string;
-  /** Share of all starting hands still plausible after their actions (0..1). */
-  rangeShare: number;
-}
-
-export interface OutsGroup {
-  category: number;
-  label: string;
-  cards: Card[];
-}
-
-export interface AnalyzeResponse {
-  handName: string;
-  equity: number;
-  /** Win chance vs random hands; set only when actions narrowed someone's range. */
-  equityVsRandom?: number | null;
-  reads?: SeatRead[];
-  win: number;
-  tie: number;
-  iterations: number;
-  fairShare: number;
-  outs: { total: number; groups: OutsGroup[]; nextCard: number; byRiver: number } | null;
-  potOdds: number | null;
-  callEv: number | null;
-  advice: {
-    action: "fold" | "check" | "call" | "bet" | "raise";
-    label: string;
-    reason: string;
-    sizeTo?: number;
-    kind?: "value" | "semi-bluff" | "bluff";
-    foldChance?: number;
-    breakEvenFold?: number;
-  };
-  inPosition?: boolean | null;
-  options?: PlayOption[];
-  equityMargin?: number;
-  exact?: boolean;
-  /** Present when the trained decision model made the call. */
-  decision?: { learned: boolean; chosen?: string; moves?: unknown; gains?: unknown };
-  ms: number;
-}
+/** The engine's reply. Type-only imports: none of the engine's code reaches the browser bundle. */
+export type { AnalyzeResponse } from "@/lib/poker/analyze";
 
 /**
  * Calls the server-side engine whenever the hand changes. Requests are
