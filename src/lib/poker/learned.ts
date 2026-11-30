@@ -9,7 +9,7 @@ import type { HistoryEntry } from "./ranges";
  * counterfactual rollouts (every move replayed on identical cards).
  */
 
-export const DECISION_ACTIONS = ["fold", "passive", "small", "medium", "large", "allin"] as const;
+/** Candidate moves: 0 fold, 1 check/call, 2–4 small/medium/large bet or raise, 5 all-in. */
 export type DecisionActionId = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface Candidate {

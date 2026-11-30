@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Card } from "@/lib/poker/cards";
-import { DETECTOR_READY, detectCards } from "@/lib/vision/detect";
+import { detectCards } from "@/lib/vision/detect";
 
 /** Rear-camera viewfinder. Tap capture to freeze a frame and run the detector on it. */
 export function CameraCapture({ onDetected }: { onDetected: (cards: Card[]) => void }) {
@@ -67,9 +67,7 @@ export function CameraCapture({ onDetected }: { onDetected: (cards: Card[]) => v
       onDetected(cards);
       setMessage(`Found ${cards.join(" ")} · check below`);
     } else {
-      setMessage(
-        DETECTOR_READY ? "No cards found · move closer" : "Auto-detect unavailable · pick below",
-      );
+      setMessage("No cards found · move closer");
     }
   };
 

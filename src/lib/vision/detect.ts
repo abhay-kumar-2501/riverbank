@@ -1,12 +1,5 @@
 import type { Card } from "@/lib/poker/cards";
 
-/**
- * Card detection, called with a frame captured from the camera. The frame is
- * downscaled, sent to our /api/recognize route, and read by Claude's vision
- * on the server. Throws with a user-readable message when reading fails.
- */
-export const DETECTOR_READY = true;
-
 /** Longest side sent to the API: enough to read corner indices, small to upload. */
 const MAX_SIDE = 1280;
 
@@ -20,6 +13,11 @@ function toDataUrl(frame: HTMLCanvasElement): string {
   return c.toDataURL("image/jpeg", 0.85);
 }
 
+/**
+ * Card detection, called with a frame captured from the camera. The frame is
+ * downscaled, sent to our /api/recognize route, and read by Claude's vision
+ * on the server. Throws with a user-readable message when reading fails.
+ */
 export async function detectCards(frame: HTMLCanvasElement): Promise<Card[]> {
   const res = await fetch("/api/recognize", {
     method: "POST",

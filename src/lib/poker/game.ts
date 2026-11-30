@@ -627,8 +627,3 @@ export function awardPot(prev: Game, potIndex: number, winners: number[]): Game 
   winners.forEach((w, i) => (g.players[w].stack += share + (i === 0 ? extra : 0)));
   return maybeFinish(g);
 }
-
-export function nextStreetLabel(g: Game): string {
-  const s = NEXT_STREET[g.street];
-  return s ? s[0].toUpperCase() + s.slice(1) : "";
-}

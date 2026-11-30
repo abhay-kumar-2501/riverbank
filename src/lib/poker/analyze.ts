@@ -322,7 +322,6 @@ export function buildOpponentModel(req: AnalyzeRequest): OpponentModel {
   return { ctx, reading, reads, ranges, narrowed };
 }
 
-/** Starting stacks for this hand: current stacks plus what each seat has put in. */
 /** Chips behind for each opponent who has not folded (empty when stacks are unknown). */
 function opponentStacks(req: AnalyzeRequest): number[] {
   if (!req.stacks) return [];
@@ -332,6 +331,7 @@ function opponentStacks(req: AnalyzeRequest): number[] {
     .map(([, chips]) => chips);
 }
 
+/** Starting stacks for this hand: current stacks plus what each seat has put in. */
 export function startingStacks(req: AnalyzeRequest): Record<number, number> | undefined {
   if (!req.stacks) return undefined;
   const put = new Map<number, number>();
