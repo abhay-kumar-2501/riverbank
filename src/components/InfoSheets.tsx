@@ -19,6 +19,10 @@ export function HelpSheet({ open, onClose }: { open: boolean; onClose: () => voi
           </div>
         ))}
       </dl>
+      <p className="mt-3 border-t border-rule pt-3 text-[11px] leading-relaxed text-text-3">
+        Made for practice, study and friendly home games · don&apos;t use it where outside help is against the rules,
+        such as casinos, card rooms and online poker sites
+      </p>
     </Sheet>
   );
 }

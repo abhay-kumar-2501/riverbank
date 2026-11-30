@@ -34,6 +34,11 @@ export function formatMoney(units: number, f: MoneyFormat): string {
   return `${v < 0 ? "−" : ""}${f.symbol}${text}`;
 }
 
+/** Sign for a gain or loss: "+" above zero, "−" below, nothing for zero. */
+export function signOf(n: number): string {
+  return n > 0 ? "+" : n < 0 ? "−" : "";
+}
+
 /** "25.5" → 2550 with unit 100. Returns null for anything that isn't a number. */
 export function parseMoney(text: string, f: MoneyFormat): number | null {
   const clean = text.replace(/[^\d.]/g, "");

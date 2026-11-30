@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CURRENCIES, formatMoney, type MoneyFormat, moneyInput, parseMoney } from "@/lib/money";
+import { CURRENCIES, formatMoney, type MoneyFormat, moneyInput, parseMoney, signOf } from "@/lib/money";
 import type { Config } from "@/lib/poker/game";
 import { seatPoint } from "@/lib/seatLayout";
 import type { PastSession } from "@/lib/settings";
@@ -312,7 +312,7 @@ export function Home({
                     {new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {r.players} players · {r.hands} hands
                   </span>
                   <span className={`num text-[13px] ${r.profit >= 0 ? "text-pos" : "text-neg"}`}>
-                    {r.profit >= 0 ? "+" : "−"}
+                    {signOf(r.profit)}
                     {formatMoney(Math.abs(r.profit), rf)}
                   </span>
                 </li>

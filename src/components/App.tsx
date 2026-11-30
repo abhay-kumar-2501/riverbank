@@ -25,7 +25,7 @@ import {
   STREET_CARDS,
   toCallFor,
 } from "@/lib/poker/game";
-import { formatMoney, formatOf, MoneyProvider } from "@/lib/money";
+import { formatMoney, formatOf, MoneyProvider, signOf } from "@/lib/money";
 import { loadSessions, type PastSession, saveSession, useSettings } from "@/lib/settings";
 import { type AnalyzeResponse, useAnalysis } from "@/lib/useAnalysis";
 import { checkCards, type CardIssue } from "@/lib/poker/validate";
@@ -313,7 +313,7 @@ export function App() {
           <button onClick={() => setInfo("session")} className="num text-[11px] text-text-3">
             Hand {game.handNo} · {m(game.config.sb)}/{m(game.config.bb)} ·{" "}
             <span className={profit > 0 ? "text-pos" : profit < 0 ? "text-neg" : ""}>
-              {profit >= 0 ? "+" : "−"}
+              {signOf(profit)}
               {m(Math.abs(profit))}
             </span>
           </button>

@@ -2,7 +2,7 @@
 
 import type { Card } from "@/lib/poker/cards";
 import type { AnalyzeResponse } from "@/lib/useAnalysis";
-import { useMoney } from "@/lib/money";
+import { signOf, useMoney } from "@/lib/money";
 import { CardBack } from "./Ornaments";
 import { PlayingCard } from "./PlayingCard";
 
@@ -26,8 +26,11 @@ export const ADVICE_TONE: Record<string, string> = {
   raise: "border-brass/60 bg-brass-dim text-brass",
 };
 
-export const signed = (x: number, m: (n: number) => string = String) =>
-  `${x >= 0 ? "+" : "−"}${m(Math.abs(Math.round(x)))}`;
+/** A gain or loss with its sign: +$4, −$2, and $0 with no sign. */
+export const signed = (x: number, m: (n: number) => string = String) => {
+  const r = Math.round(x);
+  return `${signOf(r)}${m(Math.abs(r))}`;
+};
 
 /** Your cards, your chance to win, and what to do. Tap the numbers for the why. */
 export function HeroHud({
@@ -115,7 +118,7 @@ export function HeroHud({
             </div>
             {data && showAdvice && (
               <div className="shrink-0 text-right">
-                <div className="cap">Suggest</div>
+                <div className="cap">Suggested</div>
                 <div
                   className={`mt-0.5 rounded-[6px] border px-2 py-0.5 text-[12px] font-semibold ${ADVICE_TONE[data.advice.action]}`}
                 >
@@ -150,7 +153,7 @@ export function HeroHud({
             <div className="num mt-1 text-[10.5px] leading-snug text-text-3">
               {data.equityVsRandom != null && `vs any cards ${pct(data.equityVsRandom)} · `}
               {pot > 0 && `your money ${(heroStack / pot).toFixed(1)}× pot · `}
-              {data.exact ? "exact count" : data.equityMargin != null && `±${(data.equityMargin * 100).toFixed(1)}% margin`}
+              {data.exact ? "exact count" : data.equityMargin != null && `±${(data.equityMargin * 100).toFixed(1)} pts margin`}
               {data.inPosition != null && ` · ${data.inPosition ? "you act last" : "you act first"}`}
               {data.decision?.learned && " · from practice hands"}
             </div>

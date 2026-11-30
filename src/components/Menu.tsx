@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatMoney, moneyInput, parseMoney, useMoneyFormat } from "@/lib/money";
+import { formatMoney, moneyInput, parseMoney, signOf, useMoneyFormat } from "@/lib/money";
 import { MoneyField } from "./Home";
 import { Sheet } from "./Sheet";
 
@@ -40,7 +40,7 @@ export function MenuSheet({
   const rows: { label: string; value?: string; tone?: string; onClick: () => void }[] = [
     {
       label: "Session results",
-      value: `${profit >= 0 ? "+" : "−"}${formatMoney(Math.abs(profit), f)}`,
+      value: `${signOf(profit)}${formatMoney(Math.abs(profit), f)}`,
       tone: profit >= 0 ? "text-pos" : "text-neg",
       onClick: onSession,
     },
@@ -138,7 +138,7 @@ export function SessionSheet({
 }) {
   const f = useMoneyFormat();
   const m = (n: number) => formatMoney(n, f);
-  const signedM = (n: number) => `${n >= 0 ? "+" : "−"}${m(Math.abs(n))}`;
+  const signedM = (n: number) => `${signOf(n)}${m(Math.abs(n))}`;
   const pts = [0, ...results];
   const W = 320;
   const H = 96;
