@@ -5,8 +5,9 @@ import { type Card, FULL_DECK, isCard } from "@/lib/poker/cards";
  * Server-side card recognition with Claude's vision. Reads every playing
  * card whose rank and suit are visible in a photo.
  *
- * Model and effort come from env vars so cost/speed can be tuned without a
- * code change:
+ * Configuration comes only from env vars (see .env.example):
+ *   ANTHROPIC_API_KEY   required for card scanning; without it this feature
+ *                       answers 503 and the rest of the app works as usual
  *   CARD_VISION_MODEL   default claude-haiku-5-5 (cheapest and fastest; set
  *                       claude-opus-5-5 for the most accurate reading)
  *   CARD_VISION_EFFORT  default low (low | medium | high)
@@ -62,14 +63,24 @@ export function parseDataUrl(value: unknown): { mediaType: MediaType; data: stri
   if (!m) throw new RecognizeError("image must be a base64 data URL", 400);
   const mediaType = m[1] as MediaType;
   if (!MEDIA_TYPES.includes(mediaType)) throw new RecognizeError(`Unsupported image type ${m[1]}`, 400);
-  if (m[2].length > MAX_IMAGE_BASE64) throw new RecognizeError("Image too large; send at most ~1600px", 413);
+  if (m[2].length > MAX_IMAGE_BASE64) throw new RecognizeError("Image too large · the limit is 5 MB of base64", 413);
   return { mediaType, data: m[2] };
 }
 
+export const MISSING_KEY_MESSAGE = "Card scanning is off · ANTHROPIC_API_KEY is not set";
+
 let client: Anthropic | null = null;
 
+/** The API key is read from ANTHROPIC_API_KEY only; no other credential source is used. */
+function getClient(): Anthropic {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) throw new RecognizeError(MISSING_KEY_MESSAGE, 503);
+  client ??= new Anthropic({ apiKey });
+  return client;
+}
+
 export async function recognizeCards(image: { mediaType: MediaType; data: string }): Promise<Card[]> {
-  client ??= new Anthropic();
+  const client = getClient();
   let response;
   try {
     response = await client.messages.create({
@@ -91,17 +102,15 @@ export async function recognizeCards(image: { mediaType: MediaType; data: string
     });
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError)
-      throw new RecognizeError("Card reading isn't set up: ANTHROPIC_API_KEY is missing or invalid", 503);
-    if (e instanceof Anthropic.RateLimitError) throw new RecognizeError("Too many scans; wait a moment", 429);
-    if (e instanceof Anthropic.BadRequestError) throw new RecognizeError(`Vision request rejected: ${e.message}`, 502);
+      throw new RecognizeError("Card scanning is off · ANTHROPIC_API_KEY was rejected", 503);
+    if (e instanceof Anthropic.RateLimitError) throw new RecognizeError("Too many scans · wait a moment", 429);
+    if (e instanceof Anthropic.BadRequestError) throw new RecognizeError(`Vision request rejected · ${e.message}`, 502);
     if (e instanceof Anthropic.APIError) throw new RecognizeError(`Vision service error (${e.status})`, 502);
-    if (e instanceof Error && /credentials|api key/i.test(e.message))
-      throw new RecognizeError("Card reading isn't set up: ANTHROPIC_API_KEY is missing", 503);
     throw e;
   }
 
   if (response.stop_reason === "refusal") throw new RecognizeError("The photo couldn't be read", 422);
-  if (response.stop_reason === "max_tokens") throw new RecognizeError("Card reading was cut off; try again", 502);
+  if (response.stop_reason === "max_tokens") throw new RecognizeError("Card reading was cut off · try again", 502);
 
   const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   let parsed: unknown;
