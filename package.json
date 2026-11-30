@@ -1,6 +1,7 @@
 {
   "name": "poker-helper",
   "version": "0.1.0",
+  "description": "Texas Hold'em study and home-game decision tool: equity with error margins, Bayesian opponent ranges, expected-value advice and a learned layer trained on simulated hands and checked against real ones.",
   "private": true,
   "scripts": {
     "dev": "next dev",
