@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analyze, validateRequest, type AnalyzeRequest } from "./analyze";
+import { setStrategy } from "./decide";
 
 /** The engine without the learned override layer, for tests of its own rules. */
 const BASE = { noLearned: true };
@@ -463,5 +464,21 @@ describe("players who never fold (fold tracking)", () => {
     const bad = { ...river("3d 3c", [{ ...noRecord[0], postFaced: 3, postFolds: 5 }]) };
     expect(typeof validateRequest(bad)).toBe("string");
     expect(typeof validateRequest(river("3d 3c", neverFolds))).toBe("object");
+  });
+
+  it("offers the bigger value size only with a strong hand against a player who never folds", () => {
+    setStrategy({ stationBetSizes: [1.5] });
+    try {
+      const big = Math.round(1.5 * 19);
+      const sizes = (hero: string, stats: AnalyzeRequest["playerStats"]) =>
+        (analyze(river(hero, stats), BASE).options ?? []).filter((o) => o.action === "bet").map((o) => o.amount);
+      // A set of kings against a station: the 1.5x pot bet is on the table.
+      expect(sizes("Kh Ks", neverFolds)).toContain(big);
+      // Same hand against an unknown player, or a weak hand against the station: never.
+      expect(sizes("Kh Ks", noRecord)).not.toContain(big);
+      expect(sizes("6h 5h", neverFolds)).not.toContain(big);
+    } finally {
+      setStrategy(null);
+    }
   });
 });
