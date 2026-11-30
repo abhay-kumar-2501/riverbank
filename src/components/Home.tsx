@@ -86,7 +86,7 @@ export function Home({
   const quick = [
     { title: "Home game", players: 6, symbol: "$", sb: 100, bb: 200, stack: 20000 },
     { title: "Casual night", players: 9, symbol: "$", sb: 25, bb: 50, stack: 5000 },
-    { title: "Heads-up", players: 2, symbol: "", sb: 1, bb: 2, stack: 200 },
+    { title: "One-on-one", players: 2, symbol: "", sb: 1, bb: 2, stack: 200 },
   ];
   const startQuick = (q: (typeof quick)[number]) =>
     onStart({
@@ -114,17 +114,37 @@ export function Home({
           <Mark />
           <span className="engraved text-[16px] leading-none text-text">Riverbank</span>
         </div>
-        <span className="text-[12px] text-text-3">Your poker companion</span>
+        <span className="text-[12px] text-text-3">Texas Hold&apos;em helper</span>
       </header>
 
       <section className="relative mt-8">
         <Guilloche className="pointer-events-none absolute -right-14 -top-12 h-[230px] w-[230px] text-brass opacity-[0.18]" />
         <CardFan className="pointer-events-none absolute -top-1 right-1" />
         <h1 className="relative pr-[112px] font-display text-[42px] leading-[1.0] tracking-[-0.01em] text-text">
-          Play every hand with <em className="font-semibold italic text-brass">confidence</em>
+          Know your <em className="font-semibold italic text-brass">odds</em> at the poker table
         </h1>
-        <p className="relative mt-3 text-[14px] text-text-2">Your odds and next move · in plain words</p>
+        <p className="relative mt-3 text-[15px] leading-snug text-text">
+          Tell it your cards and what the others do. It shows your chance to win and whether to fold, call or raise — in plain words. For home games and beginners.
+        </p>
       </section>
+
+      <ol className="relative mt-5 grid grid-cols-3 gap-3 border-t border-rule pt-4">
+        {[
+          ["♠", "Record each move as it happens", "var(--text-2)"],
+          ["♥", "Add your cards and the shared cards", "var(--suit-h)"],
+          ["♦", "See your odds and best move", "var(--suit-d)"],
+        ].map(([suit, t, color], i) => (
+          <li key={t}>
+            <div className="text-[15px] leading-none" style={{ color }}>
+              {suit}
+            </div>
+            <div className="mt-1.5 text-[12px] leading-snug text-text-2">
+              <span className="num text-text-3">{i + 1}. </span>
+              {t}
+            </div>
+          </li>
+        ))}
+      </ol>
 
       {resume && (
         <button
@@ -156,7 +176,7 @@ export function Home({
                 <div className="num mt-0.5 text-[11px] leading-snug text-text-3">
                   {q.players} players
                   <br />
-                  {formatMoney(q.sb, qf)}/{formatMoney(q.bb, qf)}
+                  Blinds {formatMoney(q.sb, qf)}/{formatMoney(q.bb, qf)}
                 </div>
               </button>
             );
@@ -207,7 +227,7 @@ export function Home({
         <div className="mt-3 grid grid-cols-2 gap-2">
           <MoneyField label="You bring" symbol={symbol} value={mineText} onChange={setMineText} big />
           <MoneyField
-            label="Others bring"
+            label="Everyone else brings"
             symbol={symbol}
             value={othersText}
             placeholder={mineText || "0"}
@@ -219,21 +239,21 @@ export function Home({
           <MoneyField label="Small blind" symbol={symbol} value={sbText} onChange={setSbText} />
           <MoneyField label="Big blind" symbol={symbol} value={bbText} onChange={setBbText} />
         </div>
-        <div className="mt-2 flex gap-1.5">
+        <div className="mt-2 grid grid-cols-2 gap-1.5">
           {presets.map(([a, b]) => (
             <button
               key={a + b}
               onClick={() => (setSbText(a), setBbText(b))}
-              className={`press num h-8 min-w-0 flex-1 truncate rounded-[7px] border px-1 text-[11px] ${
+              className={`press num h-8 min-w-0 truncate rounded-[7px] border px-1 text-[12px] ${
                 sbText === a && bbText === b ? "border-brass text-brass" : "border-rule text-text-3"
               }`}
             >
-              {symbol}
-              {a}/{b}
+              {symbol ? `Blinds ${symbol}${a}/${b}` : `Blinds ${a}/${b} chips`}
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-text-3">
+        <p className="mt-2 text-[11px] text-text-3">Forced starting bets. Not sure? Use {symbol ? `${symbol}1/${symbol}2` : "1/2"}.</p>
+        <p className="mt-1 text-[11px] text-text-3">
           {valid
             ? `Any amount works · change anyone's money later by tapping their seat`
             : "Enter amounts · big blind at least the small blind"}
@@ -322,21 +342,6 @@ export function Home({
         </section>
       )}
 
-      <ol className="mt-7 grid grid-cols-3 gap-3 border-t border-rule pt-4">
-        {[
-          ["♠", "Record each move", "var(--text-2)"],
-          ["♥", "Add the cards", "var(--suit-h)"],
-          ["♦", "Get your best move", "var(--suit-d)"],
-        ].map(([suit, t, color]) => (
-          <li key={t}>
-            <div className="text-[15px] leading-none" style={{ color }}>
-              {suit}
-            </div>
-            <div className="mt-1.5 text-[12px] leading-snug text-text-2">{t}</div>
-          </li>
-        ))}
-      </ol>
-
       <div className="flex-1" />
 
       <div className="safe-bottom sticky bottom-0 -mx-5 mt-6 bg-gradient-to-t from-ink-0 from-70% to-transparent px-5 pt-6">
@@ -345,7 +350,7 @@ export function Home({
           disabled={!valid}
           className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[11px] bg-brass text-[15px] font-semibold text-on-brass"
         >
-          Start game with {n} players{valid && ` · ${formatMoney(mine!, f)}`} <Arrow />
+          Set up table: {n} players{valid && ` · ${formatMoney(mine!, f)} each`} <Arrow />
         </button>
       </div>
     </main>

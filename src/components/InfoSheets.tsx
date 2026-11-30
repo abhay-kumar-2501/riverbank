@@ -76,13 +76,13 @@ export function ExplainSheet({
           />
           <Fact label="Your hand right now" value={data.handName} note="Best 5 cards you can make so far" small />
           <Fact
-            label="Calling needs"
-            value={data.potOdds == null ? "Free" : pct(data.potOdds)}
+            label="Worth calling if you win"
+            value={data.potOdds == null ? "Free" : `${pct(data.potOdds)}+ of the time`}
             note={data.potOdds == null ? "No bet to match" : "Win at least this often and calling pays off"}
           />
           <Fact
-            label="If you call, avg."
-            value={callEv == null ? "No bet" : signed(callEv, m)}
+            label="A call earns about"
+            value={callEv == null ? "No bet" : `${signed(callEv, m)} on average`}
             note="What a call gains or loses on average"
           />
           {data.outs && (
@@ -150,7 +150,7 @@ export function ExplainSheet({
         )}
 
         <p className="mt-4 text-[11px] leading-relaxed text-text-3">
-          A learning guide, not a guarantee · reads are estimates
+          A learning guide, not a guarantee · all numbers are estimates
         </p>
       </div>
     </Sheet>

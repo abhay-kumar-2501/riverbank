@@ -311,7 +311,7 @@ export function App() {
             {game.phase === "complete" ? `Hand ${game.handNo} over` : STREET_PLAIN[game.street]}
           </div>
           <button onClick={() => setInfo("session")} className="num text-[11px] text-text-3">
-            Hand {game.handNo} · {m(game.config.sb)}/{m(game.config.bb)} ·{" "}
+            Hand {game.handNo} · Blinds {m(game.config.sb)}/{m(game.config.bb)} · Session{" "}
             <span className={profit > 0 ? "text-pos" : profit < 0 ? "text-neg" : ""}>
               {signOf(profit)}
               {m(Math.abs(profit))}

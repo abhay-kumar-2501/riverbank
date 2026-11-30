@@ -41,12 +41,12 @@ export function positionPlain(pos: string | undefined): string {
     case "LJ":
       return "Acts in the middle";
     default:
-      return pos?.startsWith("UTG") ? "Acts early" : "";
+      return pos?.startsWith("UTG") ? "Goes before most players" : "";
   }
 }
 
 export const STREET_PLAIN: Record<Street, string> = {
-  preflop: "Before the flop",
+  preflop: "First round (no shared cards yet)",
   flop: "Flop",
   turn: "Turn",
   river: "River",
@@ -124,13 +124,13 @@ export const GLOSSARY: GlossaryEntry[] = [
   { term: "Call", meaning: "Match the current bet to stay in" },
   { term: "Bet / Raise", meaning: "Put in more than anyone so far · others match or fold" },
   { term: "All-in", meaning: "Every chip you have left, in the pot" },
-  { term: "Blinds", meaning: "Forced bets from the two seats left of the dealer" },
+  { term: "Blinds", meaning: "Forced starting bets from the two seats left of the dealer" },
   { term: "Dealer (D)", meaning: "Acts last after the flop · moves one seat left each hand" },
   { term: "Pot", meaning: "Every chip bet this hand · goes to the winner" },
   { term: "Flop, turn, river", meaning: "Shared cards · 3, then 1, then 1 · used with your own 2" },
   { term: "Chance to win", meaning: "How often your hand wins from here · a tie counts as a part win" },
-  { term: "Calling needs", meaning: "Win at least this often and calling pays off over time · Free when there's no bet" },
-  { term: "If you call, avg.", meaning: "What a call gains or loses on average, played many times" },
+  { term: "Worth calling if you win", meaning: "Win at least this often and calling pays off over time · Free when there's no bet" },
+  { term: "A call earns about", meaning: "What a call gains or loses on average, played many times" },
   { term: "Cards that help", meaning: "Cards still in the deck that would improve your hand · counted after the flop" },
   { term: "Your hand beats X%", meaning: "How your 2 cards rank against every possible starting hand · higher is better" },
   { term: "Average", meaning: "How often a random hand wins at this table · beat it and you're ahead" },

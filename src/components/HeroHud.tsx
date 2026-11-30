@@ -138,10 +138,10 @@ export function HeroHud({
             )}
           </div>
           <div className="mt-1 grid w-full grid-cols-3 gap-1">
-            <Stat label="Calling needs" value={!data ? "—" : data.potOdds == null ? "Free" : pct(data.potOdds)} />
+            <Stat label="Worth calling if you win" value={!data ? "—" : data.potOdds == null ? "Free" : `${pct(data.potOdds)}+ of the time`} />
             <Stat
-              label="If you call, avg."
-              value={!data ? "—" : callEv == null ? "No bet" : signed(callEv, m)}
+              label="A call earns about"
+              value={!data ? "—" : callEv == null ? "No bet" : `${signed(callEv, m)} on average`}
               tone={callEv == null ? "" : callEv >= 0 ? "text-pos" : "text-neg"}
             />
             <Stat
@@ -167,8 +167,8 @@ export function HeroHud({
 function Stat({ label, value, tone = "" }: { label: string; value: string; tone?: string }) {
   return (
     <div className="min-w-0">
-      <div className="truncate text-[10px] text-text-3">{label}</div>
-      <div className={`num truncate text-[13px] text-text ${tone}`}>{value}</div>
+      <div className="text-[10px] leading-tight text-text-3">{label}</div>
+      <div className={`num text-[12px] leading-tight text-text ${tone}`}>{value}</div>
     </div>
   );
 }
