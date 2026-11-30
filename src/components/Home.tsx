@@ -108,7 +108,7 @@ export function Home({
     : [["1", "2"], ["5", "10"], ["25", "50"], ["100", "200"]];
 
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh/var(--zoom,1))] max-w-[520px] flex-col px-5 pt-[max(18px,env(safe-area-inset-top))]">
+    <main className="mx-auto flex overflow-x-clip min-h-[calc(100dvh/var(--zoom,1))] max-w-[520px] flex-col px-5 pt-[max(18px,env(safe-area-inset-top))]">
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <Mark />
