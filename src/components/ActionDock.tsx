@@ -198,7 +198,7 @@ export function ActionDock({
           </span>
           {heroIn && turnsAway > 0 && (
             <span className="shrink-0 font-medium text-brass">
-              Your turn in {turnsAway}
+              {turnsAway} {turnsAway === 1 ? "player acts" : "players act"} before you
             </span>
           )}
         </div>

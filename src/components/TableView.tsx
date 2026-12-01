@@ -5,6 +5,12 @@ import { useMoney } from "@/lib/money";
 import { type Game, positions, potTotal } from "@/lib/poker/game";
 import { seatPoint, towardCenter } from "@/lib/seatLayout";
 import { Chip } from "./Ornaments";
+
+const BADGE_TITLE: Record<string, string> = {
+  SB: "SB = small blind (a forced bet)",
+  BB: "BB = big blind (a forced bet)",
+  D: "D = dealer",
+};
 import { PlayingCard } from "./PlayingCard";
 
 /**
@@ -76,6 +82,8 @@ export function TableView({
                 </span>
                 {badge && (
                   <span
+                    title={BADGE_TITLE[badge]}
+                    aria-label={BADGE_TITLE[badge]}
                     className={`absolute -top-2 ${pt.x < 45 ? "-left-1.5" : "-right-1.5"} rounded-[4px] px-1 text-[9px] font-bold leading-[15px] ${
                       badge === "D" ? "bg-text text-ink-0" : "border border-rule-strong bg-ink-0 text-text-2"
                     }`}

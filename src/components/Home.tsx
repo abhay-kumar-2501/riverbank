@@ -130,7 +130,7 @@ export function Home({
 
       <ol className="relative mt-5 grid grid-cols-3 gap-3 border-t border-rule pt-4">
         {[
-          ["♠", "Record each move as it happens", "var(--text-2)"],
+          ["♠", "Tap what each player does (fold, call, raise)", "var(--text-2)"],
           ["♥", "Add your cards and the shared cards", "var(--suit-h)"],
           ["♦", "See your odds and best move", "var(--suit-d)"],
         ].map(([suit, t, color], i) => (
@@ -152,7 +152,7 @@ export function Home({
           className="press relative mt-6 flex items-center justify-between rounded-[10px] border border-rule bg-ink-1 px-4 py-3 text-left"
         >
           <div>
-            <div className="text-[14px] font-medium text-text">Continue your game</div>
+            <div className="text-[14px] font-medium text-text">Pick up where you left off</div>
             <div className="num mt-0.5 text-[12px] text-text-3">
               Hand {resume.handNo} · {resume.players} players
             </div>
@@ -163,6 +163,7 @@ export function Home({
 
       <section className="mt-6">
         <h2 className="engraved text-[11px] text-brass">Quick start</h2>
+        <p className="mt-1 text-[11px] leading-snug text-text-3">Blinds = forced starting bets</p>
         <div className="mt-2 grid grid-cols-3 gap-2">
           {quick.map((q) => {
             const qf = fmtOf(q.symbol);

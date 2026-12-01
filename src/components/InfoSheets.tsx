@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { GLOSSARY, seatLabel } from "@/lib/copy";
 import type { AnalyzeResponse } from "@/lib/useAnalysis";
-import { ADVICE_TONE, callValue, pct, signed } from "./HeroHud";
+import { ADVICE_TONE, callEvText, callValue, handPlain, pct, signed } from "./HeroHud";
 import { useMoney } from "@/lib/money";
 import { Sheet } from "./Sheet";
 
@@ -74,15 +74,15 @@ export function ExplainSheet({
                 : `Vs ${opponents} ${opponents === 1 ? "player" : "players"}, any cards`
             }
           />
-          <Fact label="Your hand right now" value={data.handName} note="Best 5 cards you can make so far" small />
+          <Fact label="Your hand right now" value={handPlain(data.handName)} note="Best 5 cards you can make so far" small />
           <Fact
-            label="Worth calling if you win"
-            value={data.potOdds == null ? "Free" : `${pct(data.potOdds)}+ of the time`}
+            label="Calling pays off if you win"
+            value={data.potOdds == null ? "Free" : `more than ${pct(data.potOdds)} of the time`}
             note={data.potOdds == null ? "No bet to match" : "Win at least this often and calling pays off"}
           />
           <Fact
-            label="A call earns about"
-            value={callEv == null ? "No bet" : `${signed(callEv, m)} on average`}
+            label={callEv == null ? "On average, calling wins you about" : callEvText(callEv, m).label}
+            value={callEv == null ? "No bet" : callEvText(callEv, m).value}
             note="What a call gains or loses on average"
           />
           {data.outs && (

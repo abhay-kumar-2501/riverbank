@@ -27,6 +27,15 @@ export const ADVICE_TONE: Record<string, string> = {
 };
 
 /** A gain or loss with its sign: +$4, −$2, and $0 with no sign. */
+/** "wins you about $0.10" / "loses you about $3.25", worded by sign. */
+export const callEvText = (ev: number, m: (n: number) => string = String) => {
+  const r = Math.round(ev);
+  return { label: `On average, calling ${r < 0 ? "loses" : r > 0 ? "wins" : "nets"} you about`, value: m(Math.abs(r)) };
+};
+
+/** Beginner gloss for the weakest hand name. */
+export const handPlain = (name: string) => (/ high$/.test(name) ? `${name} (no pair yet)` : name);
+
 export const signed = (x: number, m: (n: number) => string = String) => {
   const r = Math.round(x);
   return `${signOf(r)}${m(Math.abs(r))}`;
@@ -132,21 +141,21 @@ export function HeroHud({
               <span className="text-neg">Odds unavailable · {error}</span>
             ) : (
               <>
-                {data?.handName ?? "Calculating…"}
+                {data ? handPlain(data.handName) : "Calculating…"}
                 {data && <span className="text-text-3"> · Why?</span>}
               </>
             )}
           </div>
           <div className="mt-1 grid w-full grid-cols-3 gap-1">
-            <Stat label="Worth calling if you win" value={!data ? "—" : data.potOdds == null ? "Free" : `${pct(data.potOdds)}+ of the time`} />
+            <Stat label="Calling pays off if you win" value={!data ? "—" : data.potOdds == null ? "Free" : `more than ${pct(data.potOdds)} of the time`} />
             <Stat
-              label="A call earns about"
-              value={!data ? "—" : callEv == null ? "No bet" : `${signed(callEv, m)} on average`}
+              label={data && callEv != null ? callEvText(callEv, m).label : "On average, calling wins you about"}
+              value={!data ? "—" : callEv == null ? "No bet" : callEvText(callEv, m).value}
               tone={callEv == null ? "" : callEv >= 0 ? "text-pos" : "text-neg"}
             />
             <Stat
               label="Cards that help"
-              value={!data ? "—" : data.outs ? String(data.outs.total) : boardCount >= 5 ? "No more" : "After flop"}
+              value={!data ? "—" : data.outs ? String(data.outs.total) : boardCount >= 5 ? "No more" : "After 3 shared cards"}
             />
           </div>
           {expert && data && (
